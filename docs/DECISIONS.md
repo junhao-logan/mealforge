@@ -3,7 +3,7 @@
 > 本文件是所有架构决策的**唯一记录处**（single source of truth）。
 > 记录内容：决策本身、理由、备选方案，以及后续实现中的**修订**。
 > 决策编号：`D` = 环境与架构（Week 1-4，含 D/N/P 系列），`I` = 库存与采购（Week 5+），
-> `AI` / `R` / `P` / `F` = AI 生成 / 菜谱内容 / 性能缓存 / 前端，`DEP` = 部署（Week 11）。
+> `I18N` = 国际化（Week 12），`D-AI` / `R` / `P` / `F` = AI 生成 / 菜谱内容 / 性能缓存 / 前端，`DEP` = 部署（Week 11）。
 > 设计在实现中演进是正常的 —— 修订会保留原条目并标注，不做无痕修改。
 
 ## 目录
@@ -11,7 +11,8 @@
 - [D 系列 — 环境与架构决策（Week 1-4）](#d-系列--环境与架构决策week-1-4)
 - [修订记录](#修订记录)
 - [I 系列 — 库存与采购决策（Week 5+）](#i-系列--库存与采购决策week-5)
-- [AI 系列 — AI 生成决策（Week 7+）](#ai-系列--ai-生成决策week-7)
+- [I18N 系列 — 国际化决策（Week 12）](#i18n-系列--国际化决策week-12)
+- [D-AI 系列 — AI 生成决策（Week 7+）](#d-ai-系列--ai-生成决策week-7)
 - [R 系列 — 菜谱内容决策](#r-系列--菜谱内容决策)
 - [P 系列 — 性能与缓存决策（Week 9）](#p-系列--性能与缓存决策week-9)
 - [技术债](#技术债)
@@ -457,7 +458,7 @@
 
 ---
 
-## AI 系列 — AI 生成决策（Week 7+）
+## D-AI 系列 — AI 生成决策（Week 7+）
 
 ### D-AI1 — AI 菜谱生成：grounding + 结构化输出 ✅ Week 7 实现
 
@@ -621,7 +622,7 @@
 | 2 | ~~`inventory_transactions` 缺 `created_at`（补录时间错位）~~ | 修订 4 | ✅ 2026-07-23（`e43bb8446f56`） |
 | 3 | ~~ERD 第 11/12 节与实现约 10 处字段级不一致~~ | 修订 5 | ✅ 2026-07-23 已同步 |
 | 4 | ERD 中 Phase 2 表（shopping / notes / meal_logs）`user_id` 仍为 BIGINT 草图 | Week 2 defer | ⏳ 做到那张表时校准 |
-| 5 | `ingredients.created_by_user_id` 类型不匹配（BigInteger vs UUID） | Week 2 defer | ⏳ Week 6（I11 需要） |
+| 5 | ~~`ingredients.created_by_user_id` 类型不匹配（BigInteger vs UUID）~~ | Week 2 defer | ✅ Week 6（I11 实现时已改为 UUID） |
 | 6 | 零余量批次与 90 天前流水的定期清理任务 | I2 | ⏳ Week 7（引入后台任务时） |
 | 7 | `quick-log` 返回的 entry 不含 `meal_plan_id`，无法直接 complete | Week 5 测试发现 | ⏳ 低（Week 10 前端时补） |
 | 8 | ~~`location` / `notes` 未实现~~ | Week 5 | ✅ 2026-07-23 定案：`location` 已加，`notes` 不做 |
@@ -633,7 +634,7 @@
 | 14 | ~~README 严重过期：写"Week 4 of 12"，技术栈误列 TypeScript / Celery / Claude API~~ | Week 1 | ✅ Week 11 Step 10 重写（成品定位，真实技术栈，删坏 badge） |
 | 15 | `VITE_API_URL` 缺失时静默退回 `http://127.0.0.1:8000`，生产构建应直接失败 | DEP4 | ⏳ 低（Step 6 已在 Cloudflare 配好该变量规避；代码层加固待后续迭代） |
 | 16 | ~~`frontend/` 无 `.env.example`（构建期变量无清单）~~ | DEP8 | ✅ 2026-08-14 |
-| 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ Week 11 Step 6（一行） |
+| 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ 待做（一行） |
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
 | 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
@@ -993,7 +994,7 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
   （迁移能从零跑到 head，且模型与迁移无漂移）→ 测试。迁移步骤与测试共用同一个 CI 库：测试会 drop_all 重建，互不影响（本地按同顺序验证过）
 - **前端 job 新增**：`npm ci` → `npm run lint` → `npm run build`；`deploy` 改为 `needs: [test, frontend]`
 - **ruff 豁免**：`alembic/versions/*` 豁免 E501 / I001 / F401 —— 已上线执行的迁移是历史记录，不为格式改它们（改了不会重跑，只制造 diff）
-- **eslint**：`set-state-in-effect` 降为 warn（见技术债 #13）；`src/components/ui/**` 关闭 `only-export-components`（shadcn 官方写法同时导出 variants）
+- **eslint**：`set-state-in-effect` 降为 warn（见技术债 #18）；`src/components/ui/**` 关闭 `only-export-components`（shadcn 官方写法同时导出 variants）
 
 ## Week 11 部署收尾（2026-08-23）
 
