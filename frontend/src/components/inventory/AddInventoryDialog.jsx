@@ -4,7 +4,7 @@
 //   视图2 创建食物(选单位 + 每单位营养, A2)
 //   视图3 填详情(数量 + 单位[按 allowed_units] + 过期日 + 储存区域)→ POST /inventory
 import { Plus, Search } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreateIngredientForm } from '@/components/ingredients/CreateIngredientForm'
@@ -12,8 +12,9 @@ import {
     Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
+import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
-import { api, searchIngredients } from '@/lib/api'
+import { api } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
@@ -85,35 +86,16 @@ export function AddInventoryDialog({ onAdded }) {
 function SelectIngredientView({ onPick, onCreateNew }) {
     const { t, i18n } = useTranslation()
     const lang = i18n.language || 'en'
-    const { call } = useApi()
     const [tab, setTab] = useState('all')          // 'all'(全部食物) | 'mine'(我的食物)
     const [sort, setSort] = useState('recent')     // 'recent'(最近添加) | 'name'(字母)
     const [query, setQuery] = useState('')
     const debounced = useDebounce(query, 300)
-    const [results, setResults] = useState([])
-    const [fuzzy, setFuzzy] = useState(false)   // D-P6: 结果是拼写容错的相近结果
-    const [loading, setLoading] = useState(false)
-
-    useEffect(() => {
-        let alive = true
-        async function search() {
-            setLoading(true)
-            try {
-                const params = { limit: 50, sort }
-                if (tab === 'mine') params.scope = 'mine'
-                if (debounced) params.name = debounced
-                if (sort === 'name') params.lang = lang   // I18N-3: 按界面语言的译名排
-                const { items, fuzzy: isFuzzy } = await searchIngredients(call, params)
-                if (alive) { setResults(items); setFuzzy(isFuzzy) }
-            } catch {
-                if (alive) { setResults([]); setFuzzy(false) }
-            } finally {
-                if (alive) setLoading(false)
-            }
-        }
-        search()
-        return () => { alive = false }
-    }, [debounced, sort, tab, call, lang])
+    // 参数: 全部 / 我的, 最近 / 字母序(I18N-3: 按界面语言的译名排), 有输入才带 name
+    const params = { limit: 50, sort }
+    if (tab === 'mine') params.scope = 'mine'
+    if (debounced) params.name = debounced
+    if (sort === 'name') params.lang = lang
+    const { results, fuzzy, loading } = useIngredientSearch(params)   // fuzzy: D-P6 拼写容错的相近结果
 
     const noResult = !loading && results.length === 0 && debounced
 

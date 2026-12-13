@@ -1,12 +1,12 @@
 // src/pages/DashboardPage.jsx —— 今日概览(营养汇总 + 今日餐次 + 临期提醒)
 import { AlertTriangle, UtensilsCrossed } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
 import { MacroCard } from '@/components/dashboard/MacroCard'
 import { MealEntryCard } from '@/components/mealplan/MealEntryCard'
 import { useApi } from '@/hooks/useApi'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { useEntryDelete } from '@/hooks/useEntryDelete'
 import { api } from '@/lib/api'
 import { fullDate, toISO } from '@/lib/dateRange'
@@ -20,32 +20,18 @@ export function DashboardPage() {
     const todayISO = toISO(today)
     const dateStr = fullDate(today)
 
-    const [summary, setSummary] = useState(null)
-    const [entries, setEntries] = useState([])
-    const [expiring, setExpiring] = useState([])
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
+    // 三份数据各自缓存(D-F9): 回到首页先显示上次的, 后台刷新。/inventory 和库存页共用缓存
+    const summaryQ = useApiQuery('/meal-plans/daily-summary', { date: todayISO })
+    const entriesQ = useApiQuery('/meal-plans/entries', { start: todayISO, end: todayISO })
+    const inventoryQ = useApiQuery('/inventory')
+    const queries = [summaryQ, entriesQ, inventoryQ]
+    const loading = queries.some((q) => q.isPending)
+    const error = queries.find((q) => q.error && !q.data)?.error
 
-    const reload = useCallback(async () => {
-        try {
-            setError(null)
-            // 库存条目自带 ingredient_name, 不再额外拉有 100 条上限的 /ingredients
-            const [sum, ents, inv] = await Promise.all([
-                call(api.get, '/meal-plans/daily-summary', { params: { date: todayISO } }),
-                call(api.get, '/meal-plans/entries', { params: { start: todayISO, end: todayISO } }),
-                call(api.get, '/inventory'),
-            ])
-            setSummary(sum)
-            setEntries(ents || [])
-            setExpiring((inv || []).filter((it) => it.expiry_status === 'expiring'))
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, todayISO, t])
-
-    useEffect(() => { reload() }, [reload])
+    const summary = summaryQ.data
+    const entries = entriesQ.data || []
+    // 库存条目自带 ingredient_name, 不再额外拉有 100 条上限的 /ingredients
+    const expiring = (inventoryQ.data || []).filter((it) => it.expiry_status === 'expiring')
 
     async function handleComplete(entry) {
         try {
@@ -56,7 +42,6 @@ export function DashboardPage() {
             if (res?.shortfalls?.length > 0) {
                 alert(t('meal.shortStock', { count: res.shortfalls.length }))
             }
-            await reload()
         } catch (e) {
             alert(e.message || t('meal.completeFailed'))
         }
@@ -66,20 +51,19 @@ export function DashboardPage() {
         try {
             const res = await call(api.patch, `/meal-plans/${entry.plan_id}/entries/${entry.id}/uncomplete`)
             reportRestockLosses(res, t)
-            await reload()
         } catch (e) {
             alert(e.message || t('meal.uncompleteFailed'))
         }
     }
 
-    // A5: 已完成的餐次删除时问要不要退回库存(见 useEntryDelete)
-    const { requestDelete, dialog: deleteDialog } = useEntryDelete(reload)
+    // A5: 已完成的餐次删除时问要不要退回库存(见 useEntryDelete); 写完缓存自动失效, 不用手动刷新
+    const { requestDelete, dialog: deleteDialog } = useEntryDelete()
     function handleDelete(entry) {
         requestDelete(entry, t('meal.confirmDelete'))
     }
 
-    if (loading) return <State text={t('common.loading')} />
-    if (error) return <State text={t('common.errorPrefix', { msg: error })} />
+    if (loading && !error) return <State text={t('common.loading')} />
+    if (error) return <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
 
     return (
         <div>

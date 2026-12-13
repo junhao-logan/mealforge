@@ -1,6 +1,7 @@
 // src/pages/NutritionPage.jsx —— 营养目标(身体数据 → 算 TDEE 目标)
 import { Target } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { MacroCard } from '@/components/dashboard/MacroCard'
@@ -26,36 +27,40 @@ const GOALS = [
     { value: 'maintenance', labelKey: 'nutrition.goalMaintenance' },
 ]
 
+// 和 useApiQuery 同样的 key 格式 [path, params], 共用一份缓存
+const GOAL_KEY = ['/users/me/nutrition-goal', null]
+
 export function NutritionPage() {
     const { t } = useTranslation()
-    const { call } = useApi()
     // 身体数据
     const [height, setHeight] = useState('')
     const [weight, setWeight] = useState('')
     const [age, setAge] = useState('')
     const [sex, setSex] = useState('male')
     const [activity, setActivity] = useState('moderate')
-    const [goalType, setGoalType] = useState('maintenance')
+    // 目标类型: 用户没动过就跟随已存目标(没有目标时默认维持), 不用 effect 回填 state
+    const [goalTypeChoice, setGoalType] = useState(null)
 
-    const [goal, setGoal] = useState(null)   // 算出的目标
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState(null)
-    const [loading, setLoading] = useState(true)
 
-    // 进页读已有目标(若有)
-    const loadGoal = useCallback(async () => {
-        try {
-            const g = await call(api.get, '/users/me/nutrition-goal')
-            setGoal(g)
-            if (g?.goal_type) setGoalType(g.goal_type)
-        } catch {
-            // 没设过目标会 404, 正常
-        } finally {
-            setLoading(false)
-        }
-    }, [call])
-
-    useEffect(() => { loadGoal() }, [loadGoal])
+    // 已有目标(D-F9 缓存); 没设过目标后端回 404, 当作「没有目标」
+    const { call } = useApi()
+    const queryClient = useQueryClient()
+    const goalQ = useQuery({
+        queryKey: GOAL_KEY,
+        queryFn: async () => {
+            try {
+                return await call(api.get, '/users/me/nutrition-goal')
+            } catch (e) {
+                if (e.status === 404) return null
+                throw e
+            }
+        },
+    })
+    const goal = goalQ.data ?? null
+    const loading = goalQ.isPending
+    const goalType = goalTypeChoice ?? goal?.goal_type ?? 'maintenance'
 
     async function computeGoal() {
         // 校验
@@ -77,7 +82,7 @@ export function NutritionPage() {
             const g = await call(api.post, '/users/me/nutrition-goal/compute', {
                 body: { goal_type: goalType },
             })
-            setGoal(g)
+            queryClient.setQueryData(GOAL_KEY, g)   // 立即显示算出的新目标
         } catch (e) {
             setError(e.message || t('nutrition.errCompute'))
         } finally {

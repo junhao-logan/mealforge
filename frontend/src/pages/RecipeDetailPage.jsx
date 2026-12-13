@@ -1,13 +1,11 @@
 // src/pages/RecipeDetailPage.jsx —— 菜谱详情(营养 + 配料 + 做法)
 // 食材名随配料返回(ingredient_name), 不再拉有 100 条上限的 /ingredients; 文案全部走 t()。
 import { ArrowLeft, Clock, Flame } from 'lucide-react'
-import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useNavigate, useParams } from 'react-router'
 
 import { Card } from '@/components/ui/card'
-import { useApi } from '@/hooks/useApi'
-import { api } from '@/lib/api'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { fmtAmount } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 
@@ -24,30 +22,10 @@ export function RecipeDetailPage() {
     const { t } = useTranslation()
     const { id } = useParams()
     const navigate = useNavigate()
-    const { call } = useApi()
-    const [recipe, setRecipe] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
+    const { data: recipe, isPending, error } = useApiQuery(`/recipes/${id}`)
 
-    useEffect(() => {
-        let alive = true
-        async function load() {
-            try {
-                setError(null)
-                const r = await call(api.get, `/recipes/${id}`)
-                if (alive) setRecipe(r)
-            } catch (e) {
-                if (alive) setError(e.message || t('common.loadFailed'))
-            } finally {
-                if (alive) setLoading(false)
-            }
-        }
-        load()
-        return () => { alive = false }
-    }, [id, call, t])
-
-    if (loading) return <State text={t('common.loading')} />
-    if (error) return <State text={t('common.errorPrefix', { msg: error })} />
+    if (error && !recipe) return <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
+    if (isPending) return <State text={t('common.loading')} />
     if (!recipe) return <State text={t('recipes.notFound')} />
 
     return (

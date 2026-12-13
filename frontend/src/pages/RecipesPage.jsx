@@ -1,6 +1,6 @@
 // src/pages/RecipesPage.jsx —— 菜谱页(默认"我能做什么", 三态食材可视化)
 import { Check, Minus, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreateRecipeDialog } from '@/components/recipes/CreateRecipeDialog'
@@ -8,8 +8,7 @@ import { GenerateRecipeDialog } from '@/components/recipes/GenerateRecipeDialog'
 import { Link } from 'react-router'
 
 import { Card } from '@/components/ui/card'
-import { useApi } from '@/hooks/useApi'
-import { api } from '@/lib/api'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { localName } from '@/lib/localName'
 
 // 来源 → i18n 键
@@ -21,11 +20,10 @@ const SOURCE_KEY = {
 export function RecipesPage() {
     const { t } = useTranslation()
     const [tab, setTab] = useState('canmake')   // 默认"我能做什么"
-    const [refreshKey, setRefreshKey] = useState(0)   // 生成后强制刷新我的菜谱
 
+    // 新建 / 生成后切到「我的菜谱」; 列表缓存已由 useApi 在写操作后失效, 会自动重拉
     function handleGenerated() {
-        setTab('mine')                    // 切到"我的菜谱"
-        setRefreshKey((k) => k + 1)       // 触发列表重新加载
+        setTab('mine')
     }
 
     return (
@@ -47,7 +45,7 @@ export function RecipesPage() {
                 </TabButton>
             </div>
 
-            {tab === 'canmake' ? <CanMake /> : <MyRecipes refreshKey={refreshKey} />}
+            {tab === 'canmake' ? <CanMake /> : <MyRecipes />}
         </div>
     )
 }
@@ -69,32 +67,11 @@ function TabButton({ active, onClick, children }) {
 // ── 我能做什么(反向推荐 + 三态食材) ──
 function CanMake() {
     const { t } = useTranslation()
-    const { call } = useApi()
-    const [recs, setRecs] = useState([])
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
+    const { data, isPending, error } = useApiQuery('/recipes/recommendations', { max_missing: 2 })
+    const recs = data || []
 
-    useEffect(() => {
-        let alive = true
-        async function load() {
-            try {
-                setError(null)
-                const data = await call(api.get, '/recipes/recommendations', {
-                    params: { max_missing: 2 },
-                })
-                if (alive) setRecs(data || [])
-            } catch (e) {
-                if (alive) setError(e.message || t('common.loadFailed'))
-            } finally {
-                if (alive) setLoading(false)
-            }
-        }
-        load()
-        return () => { alive = false }
-    }, [call, t])
-
-    if (loading) return <State text={t('recipes.analyzing')} />
-    if (error) return <State text={t('common.errorPrefix', { msg: error })} />
+    if (error && !data) return <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
+    if (isPending) return <State text={t('recipes.analyzing')} />
     if (recs.length === 0) {
         return <State text={t('recipes.canMakeEmpty')} />
     }
@@ -161,29 +138,14 @@ function IngredientRow({ ingredient }) {
 }
 
 // ── 我的菜谱 ──
-function MyRecipes({ refreshKey }) {
+function MyRecipes() {
     const { t } = useTranslation()
-    const { call } = useApi()
-    const [recipes, setRecipes] = useState([])
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
+    // 和添加餐次弹窗共用同一份缓存
+    const { data, isPending, error } = useApiQuery('/recipes', { limit: 100 })   // 默认只取 20 道
+    const recipes = data || []
 
-    const reload = useCallback(async () => {
-        try {
-            setError(null)
-            const data = await call(api.get, '/recipes', { params: { limit: 100 } })   // 默认只取 20 道
-            setRecipes(data || [])
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, t])
-
-    useEffect(() => { reload() }, [reload, refreshKey])
-
-    if (loading) return <State text={t('common.loading')} />
-    if (error) return <State text={t('common.errorPrefix', { msg: error })} />
+    if (error && !data) return <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
+    if (isPending) return <State text={t('common.loading')} />
     if (recipes.length === 0) return <State text={t('recipes.mineEmpty')} />
 
     return (

@@ -1,7 +1,7 @@
 // src/pages/ShoppingPage.jsx —— 采购(清单管理 + 缺口预览带加入清单)
 // A8: 同一食材的自动 + 手动项合成一行; 缺口预览扣掉「已在清单」的在途量; 数量按食材规范单位显示。
 import { AlertTriangle, Check, Plus, RefreshCw, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CheckoutDialog } from '@/components/shopping/CheckoutDialog'
@@ -10,12 +10,15 @@ import {
     Dialog, DialogContent, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { toISO } from '@/lib/dateRange'
 import { fmtAmount } from '@/lib/inventoryView'
 import { groupListItems } from '@/lib/shoppingView'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
+
+const EMPTY = []
 
 export function ShoppingPage() {
     const { t } = useTranslation()
@@ -56,42 +59,23 @@ function TabButton({ active, onClick, children }) {
 function ShoppingLists() {
     const { t } = useTranslation()
     const { call } = useApi()
-    const [lists, setLists] = useState([])
-    const [activeId, setActiveId] = useState(null)
-    const [detail, setDetail] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
+    const [selectedId, setActiveId] = useState(null)   // 用户点选的清单; 没点过就显示第一个
     const [generating, setGenerating] = useState(false)
     // 勾选状态: 代表行 itemId → {checked, amount}
     const [checkout, setCheckout] = useState({})
     const [showCheckout, setShowCheckout] = useState(false)
 
-    const loadLists = useCallback(async () => {
-        try {
-            setError(null)
-            const data = await call(api.get, '/shopping-lists')
-            setLists(data || [])
-            // 默认选第一个(函数式更新: 不依赖 activeId, 切换清单时不会重新拉整个列表)
-            if (data?.length > 0) setActiveId((prev) => prev ?? data[0].id)
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, t])
-
-    const loadDetail = useCallback(async (id) => {
-        if (!id) { setDetail(null); return }
-        try {
-            const d = await call(api.get, `/shopping-lists/${id}`)
-            setDetail(d)
-        } catch (e) {
-            setError(e.message || t('shopping.errLoadList'))
-        }
-    }, [call, t])
-
-    useEffect(() => { loadLists() }, [loadLists])
-    useEffect(() => { loadDetail(activeId) }, [activeId, loadDetail])
+    // 清单列表 + 当前清单详情, 各自缓存(D-F9)。写操作后由 useApi 统一失效重拉
+    const listsQ = useApiQuery('/shopping-lists')
+    const lists = listsQ.data || EMPTY
+    // 默认选第一个: 直接从列表推出来, 不用 effect 回填 state
+    const activeId = selectedId ?? lists[0]?.id ?? null
+    const detailQ = useApiQuery(`/shopping-lists/${activeId}`, null, { enabled: activeId != null })
+    const detail = activeId != null ? detailQ.data ?? null : null
+    const loading = listsQ.isPending
+    const error = listsQ.error && !listsQ.data ? listsQ.error.message || t('common.loadFailed')
+        : detailQ.error && !detailQ.data ? detailQ.error.message || t('shopping.errLoadList')
+            : null
 
     // 生成清单(未来7天缺口, 已在其他清单里的不会重复加)
     async function generate() {
@@ -102,7 +86,6 @@ function ShoppingLists() {
             const created = await call(api.post, '/shopping-lists', {
                 body: { start_date: toISO(today), end_date: toISO(end) },
             })
-            await loadLists()
             setActiveId(created.id)
         } catch (e) {
             alert(e.message || t('shopping.errGenerate'))
@@ -115,7 +98,6 @@ function ShoppingLists() {
         if (!activeId) return
         try {
             await call(api.post, `/shopping-lists/${activeId}/regenerate`)
-            await loadDetail(activeId)
         } catch (e) {
             alert(e.message || t('shopping.errRegenerate'))
         }
@@ -126,14 +108,13 @@ function ShoppingLists() {
         try {
             await call(api.del, `/shopping-lists/${activeId}`)
             setActiveId(null)
-            await loadLists()
         } catch (e) {
             alert(e.message || t('common.deleteFailed'))
         }
     }
 
-    if (loading) return <State text={t('common.loading')} />
     if (error) return <State text={t('common.errorPrefix', { msg: error })} />
+    if (loading) return <State text={t('common.loading')} />
 
     const rows = detail ? groupListItems(detail.items) : []
 
@@ -239,14 +220,13 @@ function ShoppingLists() {
                     listId={activeId}
                     checkoutItems={buildCheckoutItems(rows, checkout, t)}
                     onClose={() => setShowCheckout(false)}
-                    onDone={() => { setCheckout({}); loadDetail(activeId) }}
+                    onDone={() => setCheckout({})}
                     onPartial={(doneIds) => {
                         setCheckout((p) => {
                             const next = { ...p }
                             for (const id of doneIds) delete next[id]
                             return next
                         })
-                        loadDetail(activeId)
                     }}
                 />
             )}
@@ -333,33 +313,18 @@ function buildCheckoutItems(rows, checkout, t) {
 // ═══ 缺口预览(第二页)带加入清单 ═══
 function ShortfallPreview() {
     const { t } = useTranslation()
-    const { call } = useApi()
-    const [items, setItems] = useState([])
-    const [lists, setLists] = useState([])
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
     const [addTarget, setAddTarget] = useState(null)   // 正在加入的缺口项
 
-    const reload = useCallback(async () => {
-        try {
-            setError(null)
-            const [preview, listData] = await Promise.all([
-                call(api.get, '/shopping-lists/preview'),
-                call(api.get, '/shopping-lists'),
-            ])
-            setItems(preview || [])
-            setLists(listData || [])
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, t])
+    // 缺口预览 + 清单列表(和清单页共用缓存)
+    const previewQ = useApiQuery('/shopping-lists/preview')
+    const listsQ = useApiQuery('/shopping-lists')
+    const items = previewQ.data || EMPTY
+    const lists = listsQ.data || EMPTY
+    const loading = previewQ.isPending || listsQ.isPending
+    const error = [previewQ, listsQ].find((q) => q.error && !q.data)?.error
 
-    useEffect(() => { reload() }, [reload])
-
+    if (error) return <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
     if (loading) return <State text={t('shopping.analyzing')} />
-    if (error) return <State text={t('common.errorPrefix', { msg: error })} />
 
     const shortItems = items.filter((it) => Number(it.projected_remaining_grams) < 0)
     const okItems = items.filter((it) => Number(it.projected_remaining_grams) >= 0)
@@ -443,28 +408,40 @@ function ShortfallPreview() {
                 lists={lists}
                 name={addTarget ? nameOf(addTarget) : ''}
                 onClose={() => setAddTarget(null)}
-                onAdded={reload}
             />
         </div>
     )
 }
 
 // 缺口项加入清单(可调量, 默认 = 扣掉在途量后还差的); 清单里已有这个食材的手动项时后端会并进去
-function AddToListDialog({ target, lists, name, onClose, onAdded }) {
+function AddToListDialog({ target, lists, name, onClose }) {
+    const { t } = useTranslation()
+    return (
+        <Dialog open={target !== null} onOpenChange={(o) => { if (!o) onClose?.() }}>
+            <DialogContent>
+                <DialogHeader>
+                    <DialogTitle>{t('shopping.addToListTitle', { name })}</DialogTitle>
+                </DialogHeader>
+                {lists.length === 0 ? (
+                    <p className="text-sm text-amber-600">
+                        {t('shopping.noListsHint')}
+                    </p>
+                ) : (
+                    // 表单在弹窗内容里: 每次打开重新挂载, 初始值直接从 props 算(不在 effect 里重置 state)
+                    <AddToListForm target={target} lists={lists} onClose={onClose} />
+                )}
+            </DialogContent>
+        </Dialog>
+    )
+}
+
+function AddToListForm({ target, lists, onClose }) {
     const { t } = useTranslation()
     const { call } = useApi()
-    const [listId, setListId] = useState('')
-    const [amount, setAmount] = useState('')
+    const [listId, setListId] = useState(() => String(lists[0]?.id || ''))
+    const [amount, setAmount] = useState(() => String(Number((target?.toAdd || 0).toFixed(2))))
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)
-
-    useEffect(() => {
-        if (target) {
-            setListId(String(lists[0]?.id || ''))
-            setAmount(String(Number((target.toAdd || 0).toFixed(2))))
-            setError(null)
-        }
-    }, [target, lists])
 
     async function submit() {
         if (!listId) { setError(t('shopping.errPickList')); return }
@@ -479,7 +456,6 @@ function AddToListDialog({ target, lists, name, onClose, onAdded }) {
                     add_to_inventory: true,
                 },
             })
-            onAdded?.()
             onClose?.()
         } catch (e) {
             setError(e.message || t('shopping.errAdd'))
@@ -489,56 +465,41 @@ function AddToListDialog({ target, lists, name, onClose, onAdded }) {
     }
 
     return (
-        <Dialog open={target !== null} onOpenChange={(o) => { if (!o) onClose?.() }}>
-            <DialogContent>
-                <DialogHeader>
-                    <DialogTitle>{t('shopping.addToListTitle', { name })}</DialogTitle>
-                </DialogHeader>
-                <div className="space-y-4">
-                    {lists.length === 0 ? (
-                        <p className="text-sm text-amber-600">
-                            {t('shopping.noListsHint')}
-                        </p>
-                    ) : (
-                        <>
-                            <div>
-                                <label className="mb-1 block text-sm font-medium text-slate-700">{t('shopping.addToList')}</label>
-                                <select
-                                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                                    value={listId}
-                                    onChange={(e) => setListId(e.target.value)}
-                                >
-                                    {lists.map((l) => (
-                                        <option key={l.id} value={l.id}>
-                                            {l.name || t('shopping.listFallback', { date: l.forecast_start || '' })}
-                                        </option>
-                                    ))}
-                                </select>
-                            </div>
-                            <div>
-                                <label className="mb-1 block text-sm font-medium text-slate-700">
-                                    {t('inventory.quantityUnit', { unit: unitLabel(target?.unit || 'g') })}
-                                </label>
-                                <input
-                                    type="number" min="0" step="any" autoFocus
-                                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                                    value={amount}
-                                    onChange={(e) => setAmount(e.target.value)}
-                                />
-                            </div>
-                            {error && <p className="text-sm text-red-500">{error}</p>}
-                            <button
-                                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                                onClick={submit}
-                                disabled={submitting}
-                            >
-                                {submitting ? t('inventory.adding') : t('shopping.addToList')}
-                            </button>
-                        </>
-                    )}
-                </div>
-            </DialogContent>
-        </Dialog>
+        <div className="space-y-4">
+            <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">{t('shopping.addToList')}</label>
+                <select
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    value={listId}
+                    onChange={(e) => setListId(e.target.value)}
+                >
+                    {lists.map((l) => (
+                        <option key={l.id} value={l.id}>
+                            {l.name || t('shopping.listFallback', { date: l.forecast_start || '' })}
+                        </option>
+                    ))}
+                </select>
+            </div>
+            <div>
+                <label className="mb-1 block text-sm font-medium text-slate-700">
+                    {t('inventory.quantityUnit', { unit: unitLabel(target?.unit || 'g') })}
+                </label>
+                <input
+                    type="number" min="0" step="any" autoFocus
+                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                />
+            </div>
+            {error && <p className="text-sm text-red-500">{error}</p>}
+            <button
+                className="w-full rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                onClick={submit}
+                disabled={submitting}
+            >
+                {submitting ? t('inventory.adding') : t('shopping.addToList')}
+            </button>
+        </div>
     )
 }
 

@@ -2,7 +2,7 @@
 // 三区展示; 同一区的同一食材合并成一张卡片, 可展开看各批次被哪些餐次预留。
 // 预留来自 GET /inventory/reservations(读时模拟 FEFO + 手选, 不落库)。
 import { ArrowUpDown } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router'
 
@@ -11,6 +11,7 @@ import { EditInventoryDialog } from '@/components/inventory/EditInventoryDialog'
 import { IngredientGroupCard } from '@/components/inventory/IngredientGroupCard'
 import { MealReservationDialog } from '@/components/inventory/MealReservationDialog'
 import { useApi } from '@/hooks/useApi'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { fmtAmount, groupInventory } from '@/lib/inventoryView'
@@ -31,36 +32,24 @@ function readFreeFirst() {
     try { return localStorage.getItem(SORT_KEY) !== '0' } catch { return true }
 }
 
+// 空列表用同一个引用, 否则每次渲染都是新数组, useMemo 失效
+const EMPTY = []
+
 export function InventoryPage() {
     const { t } = useTranslation()
     const { call } = useApi()
-    const [items, setItems] = useState([])
-    const [res, setRes] = useState(null)
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
     const [editItem, setEditItem] = useState(null)
     const [mealId, setMealId] = useState(null)
     const [expanded, setExpanded] = useState(() => new Set())
     const [freeFirst, setFreeFirst] = useState(readFreeFirst)
 
-    // 库存批次 + 预留视图, 并行拉。加/删/改/手选后都复用它刷新
-    const reload = useCallback(async () => {
-        try {
-            setError(null)
-            const [inv, reservations] = await Promise.all([
-                call(api.get, '/inventory'),
-                call(api.get, '/inventory/reservations'),
-            ])
-            setItems(inv || [])
-            setRes(reservations)
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, t])
-
-    useEffect(() => { reload() }, [reload])
+    // 库存批次 + 预留视图, 各自缓存(D-F9)。加/删/改/手选后由 useApi 统一让缓存失效, 自动重拉
+    const invQ = useApiQuery('/inventory')
+    const resQ = useApiQuery('/inventory/reservations')
+    const items = invQ.data || EMPTY
+    const res = resQ.data ?? null
+    const loading = invQ.isPending || resQ.isPending
+    const error = [invQ, resQ].find((q) => q.error && !q.data)?.error
 
     const groups = useMemo(() => groupInventory(items, res), [items, res])
     const entriesById = useMemo(
@@ -93,14 +82,13 @@ export function InventoryPage() {
         if (!confirm(t('inventory.confirmDelete'))) return
         try {
             await call(api.del, `/inventory/${id}`)
-            await reload()
         } catch (e) {
             alert(e.message || t('common.deleteFailed'))
         }
     }
 
+    if (error) return <PageState text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
     if (loading) return <PageState text={t('common.loading')} />
-    if (error) return <PageState text={t('common.errorPrefix', { msg: error })} />
 
     const hasUnzoned = groups.some((g) => g.zone === 'unzoned')
     const zones = hasUnzoned ? [...ZONES, UNZONED_ZONE] : ZONES
@@ -117,7 +105,7 @@ export function InventoryPage() {
                         <ArrowUpDown className="h-4 w-4" />
                         {freeFirst ? t('inventory.sortFreeFirst') : t('inventory.sortFreeLast')}
                     </button>
-                    <AddInventoryDialog onAdded={reload} />
+                    <AddInventoryDialog />
                 </div>
             </div>
 
@@ -183,7 +171,6 @@ export function InventoryPage() {
                 name={editItem ? nameOf(editItem.ingredient_id) : ''}
                 unit={editItem ? ingInfo(editItem.ingredient_id).unit : undefined}
                 onClose={() => setEditItem(null)}
-                onSaved={reload}
             />
 
             {/* 餐次明细 + 选择批次 */}
@@ -192,7 +179,6 @@ export function InventoryPage() {
                 reservations={res}
                 items={items}
                 onClose={() => setMealId(null)}
-                onSaved={reload}
             />
         </div>
     )
