@@ -1,0 +1,163 @@
+{
+  "meta": {
+    "label": "baseline (main bf7caa1)",
+    "measured_at": "2026-12-13T08:07:57+00:00",
+    "git_sha": "bf7caa1",
+    "ingredients": 100050,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "db_collation": "C.UTF-8",
+    "python": "3.12.3",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "warmup": 20,
+    "runs": 200
+  },
+  "results": [
+    {
+      "scenario": "食材搜索 · 英文常见词 chicken",
+      "path": "/ingredients?name=chicken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 4.86,
+      "p95_ms": 5.1,
+      "p99_ms": 5.76,
+      "mean_ms": 5.15,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 中文常见词 鸡胸",
+      "path": "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 182.02,
+      "p95_ms": 194.94,
+      "p99_ms": 244.37,
+      "mean_ms": 184.14,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 精确长词(少量命中)",
+      "path": "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 176.58,
+      "p95_ms": 180.04,
+      "p99_ms": 215.15,
+      "mean_ms": 177.85,
+      "items": 5
+    },
+    {
+      "scenario": "食材搜索 · 无结果 zzzz",
+      "path": "/ingredients?name=zzzz&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 176.12,
+      "p95_ms": 182.13,
+      "p99_ms": 228.93,
+      "mean_ms": 178.06,
+      "items": 0
+    },
+    {
+      "scenario": "食材浏览 · 按中文名排序",
+      "path": "/ingredients?limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 36.37,
+      "p95_ms": 38.42,
+      "p99_ms": 40.18,
+      "mean_ms": 36.75,
+      "items": 50
+    },
+    {
+      "scenario": "每日营养 · 缓存未命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 4.07,
+      "p95_ms": 4.44,
+      "p99_ms": 4.85,
+      "mean_ms": 4.1,
+      "items": null
+    },
+    {
+      "scenario": "每日营养 · 缓存命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.05,
+      "p95_ms": 2.21,
+      "p99_ms": 2.27,
+      "mean_ms": 2.06,
+      "items": null
+    },
+    {
+      "scenario": "周计划详情",
+      "path": "/meal-plans/3",
+      "runs": 200,
+      "p50_ms": 3.11,
+      "p95_ms": 3.28,
+      "p99_ms": 3.48,
+      "mean_ms": 3.14,
+      "items": null
+    },
+    {
+      "scenario": "日历 · 一周餐次",
+      "path": "/meal-plans/entries?start=2026-12-07&end=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.53,
+      "p95_ms": 2.71,
+      "p99_ms": 2.77,
+      "mean_ms": 2.54,
+      "items": 21
+    },
+    {
+      "scenario": "库存列表",
+      "path": "/inventory",
+      "runs": 200,
+      "p50_ms": 10.95,
+      "p95_ms": 11.99,
+      "p99_ms": 67.28,
+      "mean_ms": 13.6,
+      "items": 300
+    },
+    {
+      "scenario": "库存预留视图",
+      "path": "/inventory/reservations",
+      "runs": 200,
+      "p50_ms": 17.19,
+      "p95_ms": 75.34,
+      "p99_ms": 79.03,
+      "mean_ms": 23.18,
+      "items": null
+    },
+    {
+      "scenario": "采购缺口预览",
+      "path": "/shopping-lists/preview",
+      "runs": 200,
+      "p50_ms": 9.81,
+      "p95_ms": 11.27,
+      "p99_ms": 52.48,
+      "mean_ms": 10.53,
+      "items": 221
+    },
+    {
+      "scenario": "菜谱列表",
+      "path": "/recipes?limit=20",
+      "runs": 200,
+      "p50_ms": 2.54,
+      "p95_ms": 3.56,
+      "p99_ms": 3.78,
+      "mean_ms": 2.92,
+      "items": 20
+    },
+    {
+      "scenario": "反向推荐",
+      "path": "/recipes/recommendations",
+      "runs": 200,
+      "p50_ms": 9.68,
+      "p95_ms": 58.45,
+      "p99_ms": 64.63,
+      "mean_ms": 12.88,
+      "items": 109
+    }
+  ],
+  "explain": {
+    "search_common_en": "Limit  (cost=0.29..151.40 rows=50 width=310) (actual time=0.170..1.797 rows=50 loops=1)\n  Buffers: shared hit=90\n  ->  Index Scan Backward using pk_ingredients on ingredients  (cost=0.29..157206.63 rows=52018 width=310) (actual time=0.170..1.793 rows=50 loops=1)\n        Filter: ((((visibility)::text = 'global'::text) OR (created_by_user_id = 'e5492e26-a7ba-46a6-b7fc-5a4c154fdf8a'::uuid)) AND (((name_normalized)::text ~~ 'chicken%'::text) OR (SubPlan 1)))\n        Rows Removed by Filter: 1028\n        Buffers: shared hit=90\n        SubPlan 1\n          ->  Function Scan on jsonb_each_text anon_1  (cost=0.00..1.50 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=1028)\n                Filter: (lower(value) ~~ 'chicken%'::text)\n                Rows Removed by Filter: 2\nPlanning:\n  Buffers: shared hit=1\nPlanning Time: 0.093 ms\nExecution Time: 1.811 ms",
+    "search_common_zh": "Limit  (cost=157456.08..157456.20 rows=50 width=342) (actual time=172.694..172.701 rows=50 loops=1)\n  Buffers: shared hit=3469\n  ->  Sort  (cost=157456.08..157581.09 rows=50003 width=342) (actual time=165.198..165.202 rows=50 loops=1)\n        Sort Key: (COALESCE(lower((ingredients.name_i18n ->> 'zh'::text)), (ingredients.name_normalized)::text)), ingredients.id\n        Sort Method: top-N heapsort  Memory: 66kB\n        Buffers: shared hit=3469\n        ->  Seq Scan on ingredients  (cost=0.00..155795.01 rows=50003 width=342) (actual time=0.067..164.268 rows=1978 loops=1)\n              Filter: ((((visibility)::text = 'global'::text) OR (created_by_user_id = 'e5492e26-a7ba-46a6-b7fc-5a4c154fdf8a'::uuid)) AND (((name_normalized)::text ~~ '鸡胸%'::text) OR (SubPlan 1)))\n              Rows Removed by Filter: 98072\n              Buffers: shared hit=3469\n              SubPlan 1\n                ->  Function Scan on jsonb_each_text anon_1  (cost=0.00..1.50 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=100050)\n                      Filter: (lower(value) ~~ '鸡胸%'::text)\n                      Rows Removed by Filter: 2\nPlanning:\n  Buffers: shared hit=1\nPlanning Time: 0.135 ms\nJIT:\n  Functions: 12\n  Options: Inlining false, Optimization false, Expressions true, Deforming true\n  Timing: Generation 0.628 ms, Inlining 0.000 ms, Optimization 0.474 ms, Emission 7.022 ms, Total 8.124 ms\nExecution Time: 173.682 ms",
+    "search_rare": "Limit  (cost=0.29..157.49 rows=50 width=310) (actual time=40.910..173.894 rows=5 loops=1)\n  Buffers: shared hit=4338\n  ->  Index Scan Backward using pk_ingredients on ingredients  (cost=0.29..157206.63 rows=50003 width=310) (actual time=40.909..173.890 rows=5 loops=1)\n        Filter: ((((visibility)::text = 'global'::text) OR (created_by_user_id = 'e5492e26-a7ba-46a6-b7fc-5a4c154fdf8a'::uuid)) AND (((name_normalized)::text ~~ 'walnuts, premium, smoked%'::text) OR (SubPlan 1)))\n        Rows Removed by Filter: 100045\n        Buffers: shared hit=4338\n        SubPlan 1\n          ->  Function Scan on jsonb_each_text anon_1  (cost=0.00..1.50 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=100045)\n                Filter: (lower(value) ~~ 'walnuts, premium, smoked%'::text)\n                Rows Removed by Filter: 2\nPlanning:\n  Buffers: shared hit=1\nPlanning Time: 0.130 ms\nExecution Time: 174.230 ms",
+    "search_miss": "Limit  (cost=0.29..157.49 rows=50 width=310) (actual time=173.738..173.739 rows=0 loops=1)\n  Buffers: shared hit=4338\n  ->  Index Scan Backward using pk_ingredients on ingredients  (cost=0.29..157206.63 rows=50003 width=310) (actual time=173.737..173.737 rows=0 loops=1)\n        Filter: ((((visibility)::text = 'global'::text) OR (created_by_user_id = 'e5492e26-a7ba-46a6-b7fc-5a4c154fdf8a'::uuid)) AND (((name_normalized)::text ~~ 'zzzz%'::text) OR (SubPlan 1)))\n        Rows Removed by Filter: 100050\n        Buffers: shared hit=4338\n        SubPlan 1\n          ->  Function Scan on jsonb_each_text anon_1  (cost=0.00..1.50 rows=1 width=0) (actual time=0.001..0.001 rows=0 loops=100050)\n                Filter: (lower(value) ~~ 'zzzz%'::text)\n                Rows Removed by Filter: 2\nPlanning:\n  Buffers: shared hit=1\nPlanning Time: 0.120 ms\nExecution Time: 174.074 ms"
+  }
+}

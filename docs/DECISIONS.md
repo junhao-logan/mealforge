@@ -614,6 +614,18 @@
 - 6 个测试: 路由不遮蔽 / 未命中存缓存 / 命中读缓存 / 写失效 / 失效后重算 / Redis 挂了降级。
 - `cache_redis` fixture 暴露 api_client 用的同一假 redis 供断言; api_client 返回值不变(不破坏旧测试)。
 
+### D-P5 — 性能基准：本地合成数据 + 进程内真实应用 ✅ 2026-12-13（第 3 批）
+
+- **问题**：第 3 批要做性能优化，需要「改前 / 改后」能对比的数字，而且要能复现。
+- **决定**：`scripts/bench/`（手动运行，不进 CI）。
+  - `seed.py`：独立的 bench 库（库名必须带 bench，防误清空），固定随机种子生成 10 万双语食材 + 一个用户的菜谱 / 计划 / 库存 / 清单。
+  - `run.py`：进程内跑真实 FastAPI 应用（httpx ASGITransport）+ 真实 Postgres / Redis；鉴权换成按 clerk id 查用户；14 个场景，参数照搬前端；预热 20 次 + 测 200 次，报 p50 / p95 / p99（最近秩法）；`--explain` 抓搜索端点实际发出的 SQL 跑 `EXPLAIN (ANALYZE, BUFFERS)`。
+  - 结果追加到 `docs/BENCHMARKS.md`，原始 JSON 在 `docs/bench/`。
+- **为什么不测生产**：生产只有 15 个食材，暴露不出数据量问题；免费机器 + 跨服务网络的抖动比优化本身还大；云端开发环境也访问不了 fly.dev。
+- **代价（如实写进简历）**：数字是「10 万食材数据集下的服务端处理时间」，不含网络和 Clerk 验签；本地 asyncpg 会缓存 prepared statement，生产（Neon pooled）不缓存。
+- **备选（否决）**：locust / k6 压测生产（测的是吞吐和网络，不是要优化的查询本身，且打到真实库）；pytest-benchmark 进 CI（CI 机器数字不稳定，门禁会被噪声误伤）。
+- **基线结论**：搜索命中少时整表扫描约 175 ms（#21，且规范名 btree 在非 `C` 排序规则下也用不上）；多个接口 p95 被 Python GC 拉高 4–6 倍（#24）；daily-summary 缓存只省约 2 ms。
+
 ## 技术债
 
 | # | 债务 | 来源 | 状态 |
@@ -638,9 +650,10 @@
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
 | 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
-| 21 | 食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`） | I18N-3 | ⏳ 第 3 批 pg_trgm 重做搜索时解决（表达式索引 / 两支 UNION） |
+| 21 | 食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）。D-P5 实测：10 万食材下命中少 / 按名排序时约 175 ms；规范名的普通 btree 在非 `C` 排序规则下也用不上 `LIKE '前缀%'` | I18N-3 | ⏳ 第 3 批第 2 项 pg_trgm 重做搜索时解决 |
 | 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |
 | 23 | AI 新建的食材 `name` 是生成时的语言，但没记是哪种语言（`name_i18n` 为空） | I18N-3 | ⏳ 第 4 批：确认草稿时带上生成语言，写成 `name_i18n = {lang: name}` |
+| 24 | 多个接口 p95 / p99 比 p50 高 4–6 倍（库存预留 17 → 75 ms），关掉 GC 后消失 → Python 分代 GC 全量回收造成的尾延迟 | D-P5 | ⏳ 待评估：启动后 `gc.freeze()` / 调高 GC 阈值，用基准脚本验证 |
 
 ---
 
