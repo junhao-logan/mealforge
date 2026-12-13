@@ -17,6 +17,9 @@ primary_region = "iad"   # Ashburn, 美东 — 对齐 Neon(us-east-2)/ Upstash(u
 [env]
   # 非敏感环境变量放这里(会进 git)。敏感的走 `fly secrets set`(见操作流程)。
   APP_ENV = "production"
+  # Clerk token 的 azp 白名单(逗号分隔) = 前端域名, 不是密钥。与 CORS 域名同步修改。
+  # 留空时后端跳过 azp 校验(BACKLOG F3 之后生产环境留空将拒绝启动)。
+  CLERK_AUTHORIZED_PARTIES_RAW = "https://mealforge.pages.dev"
   # 注意: CORS 暂留空/默认, 前端部署后(Step 7)再用 secrets 或这里回填线上域名。
 
 [http_service]

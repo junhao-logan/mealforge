@@ -942,3 +942,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 迁移 `a4c7e2b9d1f0`：`uq_meal_plans_user_default` 部分唯一索引
 - `get_or_create_default_plan` 改为 `INSERT … ON CONFLICT DO NOTHING` + 再查（谓词用字面量，避开通用计划下的推断失败）
 - 测试 245 → 248（含两条真实连接的并发测试）；技术债 #19 ✅
+
+## 2026-12-13 — 生产开启 azp 校验（F3 前置）
+
+- `fly.toml` `[env]`：`CLERK_AUTHORIZED_PARTIES_RAW = "https://mealforge.pages.dev"`（与 CORS 域名一致）
