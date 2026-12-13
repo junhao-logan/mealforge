@@ -196,6 +196,7 @@
     "amount": "Qty",
     "searchPh": "Search ingredients…",
     "searching": "Searching…",
+    "fuzzyHint": "No exact match for \"{{query}}\". Showing similar results:",
     "private": "Private",
     "createNamed": "Create \"{{name}}\"",
     "errName": "Please enter a name",
