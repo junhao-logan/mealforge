@@ -924,3 +924,15 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `main.jsx`：`vite:preloadError` 自动刷新一次（防部署后旧标签页白屏）
 - 新增 `frontend/scripts/bundle-report.mjs`；登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB
 - 决策 D-F8
+
+## 2026-12-13 — 前端数据缓存（React Query）
+
+- 依赖 `@tanstack/react-query` 5.108；`main.jsx` 包 `QueryClientProvider`；`vite.config.js` 新增 `query` 稳定 chunk
+- 新增 `src/lib/queryClient.js`、`src/hooks/useApiQuery.js`；`useApi().call` 写请求后全部失效
+- 页面：首页、库存、菜谱（我能做什么 / 我的菜谱）、菜谱详情、餐计划、采购（清单 / 缺口预览）、营养改用缓存取数，删掉各自的 `reload` / `refreshKey`
+- 弹窗：编辑库存、添加餐次、加入购物清单的表单每次打开重新挂载；加库存 / 建菜谱的食材搜索走缓存
+- `App.jsx`：换账号 / 退出时清空缓存
+- eslint `set-state-in-effect` 12 处 → 0，恢复为 error（技术债 #18 ✅）
+- 首屏 JS +34 kB（gzip +10 kB），`docs/bench/frontend_query.json`
+- 决策 D-F9
+

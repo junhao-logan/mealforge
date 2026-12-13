@@ -1,0 +1,155 @@
+{
+  "rows": [
+    {
+      "page": "(登录页 / 入口)",
+      "raw": 472564,
+      "gzip": 148491
+    },
+    {
+      "page": "AccountPage",
+      "raw": 475456,
+      "gzip": 149714
+    },
+    {
+      "page": "DashboardPage",
+      "raw": 552785,
+      "gzip": 176914
+    },
+    {
+      "page": "InventoryPage",
+      "raw": 571192,
+      "gzip": 181342
+    },
+    {
+      "page": "MealPlansPage",
+      "raw": 569319,
+      "gzip": 180438
+    },
+    {
+      "page": "NutritionPage",
+      "raw": 483752,
+      "gzip": 152961
+    },
+    {
+      "page": "RecipeDetailPage",
+      "raw": 484108,
+      "gzip": 153542
+    },
+    {
+      "page": "RecipesPage",
+      "raw": 560127,
+      "gzip": 177466
+    },
+    {
+      "page": "ShoppingPage",
+      "raw": 558735,
+      "gzip": 177764
+    }
+  ],
+  "all": {
+    "raw": 644639,
+    "gzip": 202543
+  },
+  "files": {
+    "assets/MacroCard-D-o3thlU.js": {
+      "raw": 1138,
+      "gzip": 536
+    },
+    "assets/card-DGdS4nZW.js": {
+      "raw": 639,
+      "gzip": 364
+    },
+    "assets/clerk-CQdicpun.js": {
+      "raw": 91408,
+      "gzip": 25000
+    },
+    "assets/dateRange-zk0iwf2X.js": {
+      "raw": 956,
+      "gzip": 437
+    },
+    "assets/dialog-Cy-j08I3.js": {
+      "raw": 62824,
+      "gzip": 20849
+    },
+    "assets/i18n-BgTJfex7.js": {
+      "raw": 76601,
+      "gzip": 26486
+    },
+    "assets/inventoryView-B6ZbJryL.js": {
+      "raw": 1330,
+      "gzip": 670
+    },
+    "assets/meals-Cmzu-WSn.js": {
+      "raw": 644,
+      "gzip": 373
+    },
+    "assets/query-BSWv5cVe.js": {
+      "raw": 33194,
+      "gzip": 9826
+    },
+    "assets/react-ZrPB9Jjh.js": {
+      "raw": 229117,
+      "gzip": 72365
+    },
+    "assets/rolldown-runtime-Bh1tDfsg.js": {
+      "raw": 567,
+      "gzip": 360
+    },
+    "assets/shared-BF37Z0Oe.js": {
+      "raw": 34818,
+      "gzip": 11811
+    },
+    "assets/useApi-BPVJC38v.js": {
+      "raw": 4792,
+      "gzip": 2271
+    },
+    "assets/useApiQuery-kfy9B3up.js": {
+      "raw": 508,
+      "gzip": 332
+    },
+    "assets/useDebounce-DqHQy0-b.js": {
+      "raw": 3449,
+      "gzip": 1283
+    },
+    "assets/useEntryDelete-CHLL9XIK.js": {
+      "raw": 3680,
+      "gzip": 1467
+    },
+    "assets/index-te5xzrbL.js": {
+      "raw": 6859,
+      "gzip": 2643
+    },
+    "assets/AccountPage-BvqHUYMb.js": {
+      "raw": 2253,
+      "gzip": 859
+    },
+    "assets/DashboardPage-BpMBNEpO.js": {
+      "raw": 4349,
+      "gzip": 1488
+    },
+    "assets/InventoryPage-Ba4rQqci.js": {
+      "raw": 23486,
+      "gzip": 6272
+    },
+    "assets/MealPlansPage-DNeXrBl4.js": {
+      "raw": 22021,
+      "gzip": 5548
+    },
+    "assets/NutritionPage-CeBi47YX.js": {
+      "raw": 5258,
+      "gzip": 1663
+    },
+    "assets/RecipeDetailPage-BnoZjZZ7.js": {
+      "raw": 4275,
+      "gzip": 1414
+    },
+    "assets/RecipesPage-Dyao5g_Q.js": {
+      "raw": 15351,
+      "gzip": 3876
+    },
+    "assets/ShoppingPage-DTQ_Ostl.js": {
+      "raw": 15122,
+      "gzip": 4350
+    }
+  }
+}
