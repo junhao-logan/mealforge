@@ -15,13 +15,14 @@ from tests.factories import (
     make_stock,
     make_user,
     make_variant,
+    utc_today,
 )
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 # 过期日必须在未来: A4 起自动扣减不碰已过期批次(过期规则见 test_reservations.py)
-D1 = date.today() + timedelta(days=10)   # 早过期
-D2 = date.today() + timedelta(days=20)   # 晚过期
+D1 = utc_today() + timedelta(days=10)   # 早过期
+D2 = utc_today() + timedelta(days=20)   # 晚过期
 
 
 async def _entry_needing(db, user, ingredient, grams, servings=1):

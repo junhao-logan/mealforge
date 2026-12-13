@@ -7,6 +7,7 @@ from decimal import Decimal
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dates import today_in
 from app.ingredients.access import ensure_visible_ingredients, ingredient_briefs
 from app.inventory.models import EntryBatchPick, InventoryItem, InventoryTransaction
 from app.inventory.reservations import (
@@ -108,7 +109,7 @@ async def deduct_for_entry(
     不 commit —— 由 router 与 entry.is_completed 同事务提交。
     返回: [{"ingredient_id": int, "shortfall_grams": Decimal}, ...]
     """
-    today = today or date.today()
+    today = today or today_in(None)
 
     # 0) 其他餐次的手选硬预留(排除本餐)
     others = hard_reserved(

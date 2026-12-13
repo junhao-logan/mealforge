@@ -1,6 +1,6 @@
 # tests/meal_plans/test_delete_restock.py
 """A5 删除餐次 / 计划时可选退回库存; 退不回去的部分提示。A6 零数量批次默认隐藏。"""
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -15,18 +15,19 @@ from tests.factories import (
     make_stock,
     make_user,
     make_variant,
+    utc_today,
 )
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
-FUTURE = date.today() + timedelta(days=10)
+FUTURE = utc_today() + timedelta(days=10)
 
 
 async def _completed_meal(db, user, ing, grams, stock_grams=100, plan=None):
     """建库存 + 一顿已完成(已扣库存)的饭, 返回 (plan, entry, batch)。"""
     batch = await make_stock(db, user, ing, stock_grams, expires_at=FUTURE)
     v = await make_variant(db, (ing, grams))
-    today = date.today()
+    today = utc_today()
     p = plan or await make_plan(db, user, start=today, end=today + timedelta(days=6))
     e = await make_entry(db, p, v, servings=1, day=today)
     await deduct_for_entry(db, user.id, e)
@@ -113,7 +114,7 @@ async def test_restock_flag_ignored_for_uncompleted_entry(api_client):
     egg = await make_ingredient(session, "egg_del4")
     batch = await make_stock(session, user, egg, 100, expires_at=FUTURE)
     v = await make_variant(session, (egg, 60))
-    today = date.today()
+    today = utc_today()
     p = await make_plan(session, user, start=today, end=today)
     e = await make_entry(session, p, v, servings=1, day=today)
 

@@ -1,6 +1,6 @@
 # tests/test_hardening.py
 """第 1 批代码审查修复的回归测试: 可见性、输入校验、并发 / 精度、缓存失效等。"""
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -18,10 +18,11 @@ from tests.factories import (
     make_stock,
     make_user,
     make_variant,
+    utc_today,
 )
 
 ASYNC = pytest.mark.asyncio(loop_scope="session")
-TODAY = date.today()
+TODAY = utc_today()
 FUTURE = TODAY + timedelta(days=10)
 
 
