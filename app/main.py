@@ -1,3 +1,7 @@
+import gc
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -13,7 +17,27 @@ from app.users.router import router as users_router
 
 settings = get_settings()
 
-app = FastAPI(title="MealForge API", version="0.1.0")
+
+def freeze_startup_heap() -> int:
+    """把启动时已加载的对象移出 GC 的追踪范围(D-P7), 返回被冻结的对象数。
+
+    启动后堆里有几十万个长期存活的对象(FastAPI 路由、Pydantic / SQLAlchemy 元数据、模块),
+    Python 分代 GC 每次全量回收都要把它们全遍历一遍, 正好撞上的请求就慢几十毫秒 ——
+    基准里库存预留 p50 17 ms、p95 却 75–97 ms。这些对象永远不会成为垃圾,
+    gc.freeze() 让以后的回收跳过它们: p95 降到约 20 ms。先 collect 一次, 免得把启动垃圾也冻住。
+    """
+    gc.collect()
+    gc.freeze()
+    return gc.get_freeze_count()
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+    freeze_startup_heap()   # 所有模块和路由都已加载完, 冻结一次即可
+    yield
+
+
+app = FastAPI(title="MealForge API", version="0.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
