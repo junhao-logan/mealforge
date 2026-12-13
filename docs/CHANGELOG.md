@@ -324,6 +324,7 @@
 - docs/ERD.md recipe_ingredients 节待按 D5=B 更新
 - created_by_user_id/ai_generation_log_id 的 FK 待 UUID/BIGINT 分叉 + ai_generation_logs 表建立后补
 - recipe_variant_tags 表本期未建（自由标签，演进式延后）
+
 ---
 ### Chat 10 — Week 2 收尾：Recipe CRUD + 营养聚合（Week 2 完成）
 
@@ -413,7 +414,7 @@
 - 每日营养汇总已补（Week 3 挪来的债还清）
 - ERD 其余表 user_id 草图仍 BIGINT（inventory/shopping/notes/meal_logs），做到那周再校准
 
-## Chat 13 — Clerk 前端骨架里程碑（完成）
+### Chat 13 — Week 4 收尾：Clerk 前端骨架里程碑（完成）
 
 **目标**：搭最小 React 前端，打通 Clerk 登录 → 拿真 JWT → 砸后端认证端点，
 一次性真测积压的所有认证接口（此前只有 mock/curl 验证）。
@@ -437,9 +438,35 @@
 **踩过的坑（简历素材）**
 - `localhost` ≠ `127.0.0.1`：origin 层面不同，同时咬 CORS 允许列表和 Clerk azp——两处须与浏览器地址栏一致。统一改用 `localhost`。
 - "假 CORS"：后端 500（DB 未起，asyncpg ConnectionRefused）时无法附加 CORS
+
+#### Chat 13 补记 — FRONTEND_MILESTONE.md 归档（认证端到端打通）
+
+**日期**：2026-06-19（Week 4 完成后插入，约 2–3 小时）
+**任务**：一个极简 React 页面（Vite + Clerk SDK，无 UI 美化），一次性清掉积压的
+"写了但从未用真 token 端到端测过"的认证端点。原独立文档 `FRONTEND_MILESTONE.md`
+的完成归档（该文件已并入此处删除）。
+
+**背景**：dev 阶段 Clerk 无前端时拿不到真 session JWT（Account Portal 未激活、
+Dashboard 不导出 token），导致 5 个带认证端点代码写完但从未端到端验证：
+`GET /users/me`、`PUT /users/me/body-metrics`、`POST /users/me/nutrition-goal/compute`、
+`PUT /users/me/nutrition-goal`、`GET /users/me/nutrition-goal`。
+
+**验证清单（全部达成）**：
+- 真 JWT → JWKS 验签 → JIT 写库：首次带真 token 调 `/users/me` 返回 200，
+  claim 透传 email，users 表新增影子行
+- `CLERK_ISSUER` 核对：确认用 `...clerk.accounts.dev`（非 Account Portal 的
+  `...accounts.dev` 无 `.clerk`，是不同域）
+- 营养目标全链路真测：body-metrics → compute → override → get 走真 HTTP 打通
+  （此前仅用绕认证脚本验证过存库逻辑）
+
+**遗留简历素材（待补测）**：networkless 验签延迟数据点 —— JWKS 缓存命中 vs
+打 Clerk API 的延迟对比（值得在有时间时实测记录）。
+
+**说明**：Week 4 定义的这些任务在 Week 10 前端全功能开发时已全部覆盖；此条为历史里程碑归档。
+
 ---
 
-## Chat 14 — Week 5 库存管理（完成）
+### Chat 14 — Week 5：库存管理（完成）
 
 **目标**：实现库存的批次模型、CRUD、FEFO 自动扣减、临期提醒；补齐相关技术债与文档。
 
@@ -473,37 +500,12 @@
 
 **收尾**：删前端脚手架、清测试数据、决策集中化、8 债清 4 defer 4
 
-### Chat 13 — Week 4 收尾：Clerk 前端骨架里程碑（认证端到端打通）
-
-**日期**：2026-06-19（Week 4 完成后插入，约 2–3 小时）
-**任务**：一个极简 React 页面（Vite + Clerk SDK，无 UI 美化），一次性清掉积压的
-"写了但从未用真 token 端到端测过"的认证端点。原独立文档 `FRONTEND_MILESTONE.md`
-的完成归档（该文件已并入此处删除）。
-
-**背景**：dev 阶段 Clerk 无前端时拿不到真 session JWT（Account Portal 未激活、
-Dashboard 不导出 token），导致 5 个带认证端点代码写完但从未端到端验证：
-`GET /users/me`、`PUT /users/me/body-metrics`、`POST /users/me/nutrition-goal/compute`、
-`PUT /users/me/nutrition-goal`、`GET /users/me/nutrition-goal`。
-
-**验证清单（全部达成）**：
-- 真 JWT → JWKS 验签 → JIT 写库：首次带真 token 调 `/users/me` 返回 200，
-  claim 透传 email，users 表新增影子行
-- `CLERK_ISSUER` 核对：确认用 `...clerk.accounts.dev`（非 Account Portal 的
-  `...accounts.dev` 无 `.clerk`，是不同域）
-- 营养目标全链路真测：body-metrics → compute → override → get 走真 HTTP 打通
-  （此前仅用绕认证脚本验证过存库逻辑）
-
-**遗留简历素材（待补测）**：networkless 验签延迟数据点 —— JWKS 缓存命中 vs
-打 Clerk API 的延迟对比（值得在有时间时实测记录）。
-
-**说明**：Week 4 定义的这些任务在 Week 10 前端全功能开发时已全部覆盖；此条为历史里程碑归档。
-
-### Chat 14 — Week 6：智能采购清单（缺口 / 生成 / 回流 / CI）
+### Chat 15 — Week 6：智能采购清单（缺口 / 生成 / 回流 / CI）
 
 **日期**：2026-07-28
 **任务**：Week 6 智能采购 —— I7 缺口、I8 生成/重算、I9 回流、REST 端点、测试、CI
 
-> 注：编号 14 为估计；Week 5 的 CHANGELOG 条目疑似未归档，待补。
+> 注：原编号 14 与 Week 5 条目重复，2026-12-13 起顺延为 15（之后各条同步 +1）。
 
 **完成**：
 
@@ -540,7 +542,7 @@ Dashboard 不导出 token），导致 5 个带认证端点代码写完但从未�
 **下一步**：
 Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成）；可选加覆盖率徽章
 
-### Chat 15 — Week 6 收尾：预扣视图（I6）+ 用户自建内容（I11）
+### Chat 16 — Week 6 收尾：预扣视图（I6）+ 用户自建内容（I11）
 
 **日期**：2026-07-28
 **任务**：Week 6 最后两块 —— I6 库存预扣视图、I11 用户自建内容（ingredient + recipe）
@@ -573,7 +575,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 **Week 6 状态：I6–I11 全部完成，智能采购彻底收官 ✅**
 
-### Chat 16 — Week 7：AI 菜谱生成（grounding + 结构化输出 + 供应商可切换，真实跑通）
+### Chat 17 — Week 7：AI 菜谱生成（grounding + 结构化输出 + 供应商可切换，真实跑通）
 
 **日期**：2026-08-07
 **任务**：Week 7 AI 菜谱生成 —— 从库存生成、结构化输出、审计日志、供应商换 Gemini
@@ -616,7 +618,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 **Week 7 状态：AI 菜谱生成真实端到端跑通 ✅**
 
-### Chat 17 — Week 8：AI 周计划 + 反向推荐（🏆 核心闭环里程碑）
+### Chat 18 — Week 8：AI 周计划 + 反向推荐（🏆 核心闭环里程碑）
 
 **日期**：2026-08-07
 **任务**：Week 8 两个功能 —— 反向推荐(纯查询) + AI 周计划(排布已有菜谱)
@@ -655,7 +657,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 **Week 8 状态：核心闭环里程碑达成 ✅🏆**
 
-### Chat 18 — Week 9：测试完整度 + Redis 缓存与失效策略
+### Chat 19 — Week 9：测试完整度 + Redis 缓存与失效策略
 
 **日期**：2026-08-09
 **任务**：Week 9 线1(测试) + 线2(性能/缓存)
