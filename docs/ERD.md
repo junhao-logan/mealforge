@@ -136,6 +136,8 @@ CREATE TABLE ingredients (
     id                 BIGSERIAL PRIMARY KEY,
     name               VARCHAR(200) NOT NULL,
     name_normalized    VARCHAR(200) NOT NULL,         -- 全小写去空格,用于搜索
+    name_i18n          JSONB NOT NULL DEFAULT '{}'     -- 多语言名 {"en": "...", "zh": "..."}(I18N-3, 迁移 c2d8f4a61b93)
+                       CHECK (jsonb_typeof(name_i18n) = 'object'),
     category           VARCHAR(50),                    -- 'vegetable' / 'meat' / 'dairy' / 'grain' / 'oil' / ...
     
     -- 营养（per 100g）—— nullable: 0 ≠ unknown,USDA 偶有缺值,用 NULL 表达"无数据"
@@ -170,6 +172,9 @@ CREATE UNIQUE INDEX idx_ingredients_usda_fdc_id ON ingredients(usda_fdc_id) WHER
 - **营养字段 nullable**：`0`（确实不含）与"无数据/未导入"语义不同,用 NULL 表达未知,前端显示 "—" 而非 "0"(避免给控钠/控糖用户错误信息)。MVP 锁四宏量(kcal/protein/fat/carbs);糖/钠等未来走 `ADD COLUMN`(nullable),长尾微量素再评估 JSONB——区分高频可计算字段与长尾展示字段,不过早抽象
 - **energy 取值确定性规则**:USDA 一条食材可能有多行 energy(SR Legacy 多用 `1008`;Foundation Foods 常见 Atwater `2047`/`2048`)。seed 按 `1008 → 2048 → 2047` 优先级取一个,单位强制 kcal(忽略 kJ 行 `1062`),保证跨数据集一致
 - `name_normalized` 用于模糊搜索（"番茄" vs "西红柿" 需要别名时未来加 `IngredientAlias` 表）
+- `name_i18n`（I18N-3）：`name` 仍是规范名；译名表按语言码存，显示时前端按界面语言挑、没有就用 `name`。
+  搜索 / AI 去重同时比对规范名与所有译名。内置种子由 manifest 的 `name_<语言码>` 列写入；用户自建食材为 `{}`。
+  「别名」（同语言多个叫法）仍是 `IngredientAlias` 的职责，不塞进这里
 - `source='usda'` 全局共享，`source='user'` 私有（由 `created_by_user_id` 标识所有者）
 - `usda_fdc_id` 作幂等 seed 的 upsert key(`ON CONFLICT ... DO UPDATE`);partial unique index 允许多个用户自定义食材并存(均为 NULL)
 - 用户在 UI 输入"2 个鸡蛋"→ 后端换算存入 quantity_grams + 同时保留 input_amount/input_unit(D5=B)
