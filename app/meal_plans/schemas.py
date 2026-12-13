@@ -123,6 +123,7 @@ class RestockLoss(BaseModel):
     """退回库存时退不回去的部分(原批次已被删除, A5)。"""
     ingredient_id: int
     name: str | None
+    name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str
     amount: Decimal
 

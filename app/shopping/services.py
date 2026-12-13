@@ -151,6 +151,7 @@ async def compute_preview(
         rows.append({
             "ingredient_id": ingredient_id,
             "name": info.get("name"),
+            "name_i18n": info.get("name_i18n", {}),
             "unit": info.get("unit", "g"),
             "actual_grams": actual,
             "demand_grams": need,

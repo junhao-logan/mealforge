@@ -45,6 +45,7 @@ class InventoryItemRead(BaseModel):
     expiry_status: str | None = None
     # 列表接口附带(非存储字段): 食材名与规范单位, 前端不必再拉有上限的 /ingredients
     ingredient_name: str | None = None
+    ingredient_name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str = "g"
     created_at: datetime
     updated_at: datetime
@@ -102,6 +103,7 @@ class ShortfallRow(BaseModel):
 
 class IngredientBrief(BaseModel):
     name: str
+    name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名, 前端按语言挑
     unit: str                  # 规范单位(g / ml / 块 ...)
 
 

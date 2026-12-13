@@ -182,7 +182,7 @@ async def test_returns_ingredient_names_and_units(db):
 
     res = await compute_reservations(db, u.id, today=T)
 
-    assert res["ingredients"][tofu.id] == {"name": "tofu", "unit": "块"}
+    assert res["ingredients"][tofu.id] == {"name": "tofu", "name_i18n": {}, "unit": "块"}
 
 
 # ---------- 手选(硬预留) ----------

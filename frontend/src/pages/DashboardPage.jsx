@@ -11,6 +11,7 @@ import { useEntryDelete } from '@/hooks/useEntryDelete'
 import { api } from '@/lib/api'
 import { fullDate, toISO } from '@/lib/dateRange'
 import { reportRestockLosses } from '@/lib/restock'
+import { localName } from '@/lib/localName'
 
 export function DashboardPage() {
     const { t } = useTranslation()   // 组件随语言切换重渲染, fullDate 跟着换语言
@@ -151,7 +152,7 @@ export function DashboardPage() {
                                     className="flex items-center justify-between rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm"
                                 >
                                     <span className="font-medium text-slate-900">
-                                        {it.ingredient_name || t('inventory.food', { id: it.ingredient_id })}
+                                        {localName(it.ingredient_name, it.ingredient_name_i18n) || t('inventory.food', { id: it.ingredient_id })}
                                     </span>
                                     <span className="text-amber-700">
                                         {it.expires_at ? t('dashboard.expiresOn', { date: it.expires_at }) : t('dashboard.expiringTag')}

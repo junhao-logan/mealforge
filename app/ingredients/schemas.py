@@ -10,6 +10,8 @@ class IngredientRead(BaseModel):
 
     id: int
     name: str
+    # 多语言名(I18N-3): {"en": ..., "zh": ...}; 用户 / AI 新建的为 {}。前端按界面语言挑, 没有用 name
+    name_i18n: dict[str, str] = Field(default_factory=dict)
     category: str | None
     # 营养四宏量: 全 Optional, None 表示"该食材无此数据"(D2: 0 ≠ unknown)
     per_100g_calories: Decimal | None

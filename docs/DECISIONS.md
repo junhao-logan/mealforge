@@ -427,7 +427,7 @@
   `{"detail": {"code": "meal_plan.not_found", "message": "Meal plan 12 not found", "params": {"id": 12}}}`
   - `message` 统一写英文：前端缺翻译时的兜底，也是日志 / curl 里看到的文案
   - 前端只改 `api.js` 一处（`lib/apiErrors.js`）：`t('errors.<code>', params)`，缺翻译退回 `message`；35 个调用点不动
-  - 参数按语言加工后再插值：字段名 → 表单标签、单位 → 单位标签、列表用本语言写法（`Intl.ListFormat`，en「a, b, and c」/ zh「a、b和c」）；食材名暂用规范名，I18N-3 上线后换译名
+  - 参数按语言加工后再插值：食材名走 I18N-3（参数附带 `name_i18n`）、字段名 → 表单标签、单位 → 单位标签、列表用本语言写法（`Intl.ListFormat`，en「a, b, and c」/ zh「a、b和c」）
   - Pydantic 422 保持 FastAPI 原格式（数组），前端统一显示「输入不合法：字段」
   - `ApiError` 增加 `code` / `params`，需要分支的地方按错误码判断（比按状态码精确：同是 400 可能是不同原因）。两个 AI 弹窗已改按码分支；`EmptyRecipeCatalogError` 带码区分「无可用菜谱」与「库存无食材」
   - 认证 401（验签失败 / azp 不符）也给码 —— WSL 时钟漂移时用户看到的就是 `auth.invalid_token`
@@ -437,6 +437,23 @@
 - **扩展性**：加一种语言 = 加一份 locale 文件，后端零改动；加一个错误 = 登记码 + 两份翻译（测试会逼着补齐）
 - **规模**：32 个码、38 个 `AppError` 抛出点
 - **未覆盖（接受）**：FastAPI 自带的 403 `Not authenticated`（请求没带 token）、404 `Not Found`（路由不存在）仍是英文字符串 —— 正常使用不会出现
+
+### I18N-3 — 食材多语言名：`name_i18n` JSONB ✅ 2026-09-25 决策（第 2 批）· 2026-12-12 重新实现
+
+- **问题**：15 个内置种子食材只有一个名字，换界面语言不跟着变
+- **方案**：`ingredients.name_i18n JSONB NOT NULL DEFAULT '{}'`（CHECK 必须是对象），`{"en": "Chicken breast (raw)", "zh": "鸡胸肉（生）"}`
+  - `name` 仍是**规范名**（唯一必填；用户 / AI 新建的食材只有它，`name_i18n` 为 `{}`）
+  - **显示**：接口同时给 `name` 和 `name_i18n`，前端 `lib/localName.js` 按「精确语言码 → 基础语言码 → 规范名」挑；后端不认语言（与 I18N-2 同一思路）。所有带食材名的响应都补了译名（食材列表、库存列表、预留视图、菜谱详情、推荐、采购清单 / 缺口预览、退回失败提示、错误参数）
+  - **搜索**：规范名或任一译名前缀匹配（中文界面搜「鸡胸」能找到英文规范名的种子）；LIKE 通配符转义（搜「2%」不再匹配一切）
+  - **排序**：`/ingredients?sort=name&lang=zh` 按该语言的译名排（基础语言码兜底），没译名的按规范名；`lang` 有格式校验
+  - **AI**：新食材去重同时比对译名（规范名命中优先）；排餐 grounding 的食材名按生成语言给（中文生成时 AI 看到中文名）
+  - **种子**：manifest 加 `name_zh` 列（`name` 列是英文规范名，`name_<语言码>` 列自动进 `name_i18n`，加语言 = 加一列）；迁移 `c2d8f4a61b93` 按 `usda_fdc_id` 回填，数据写死在迁移里（已发布迁移必须可重放），测试核对迁移数据与 manifest 一致
+- **为什么 JSONB 而不是 `name_zh` 列 / 前端字典**：
+  - `name_zh` 列：每加一种语言要一次迁移
+  - 前端字典（按 fdc_id 映射）：零迁移，但搜索、AI 都用不上中文名
+  - JSONB：加语言不改表；搜索 / AI / 排序都能用；代价是译名搜索不走 B-tree 索引（见技术债 #21）
+- **不动现有数据**：迁移只加列 + 回填译名，不改任何行的 `name`（线上内置食材的 `name` 是什么都不影响显示）；回滚 = downgrade 删列
+- **分类名**：`category` 是英文代码（protein / grain …），前端目前不显示，不需要双语；以后显示时走 UI 翻译 key，不进数据
 
 ---
 
@@ -620,6 +637,9 @@
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
 | 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
+| 21 | 食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`） | I18N-3 | ⏳ 第 3 批 pg_trgm 重做搜索时解决（表达式索引 / 两支 UNION） |
+| 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |
+| 23 | AI 新建的食材 `name` 是生成时的语言，但没记是哪种语言（`name_i18n` 为空） | I18N-3 | ⏳ 第 4 批：确认草稿时带上生成语言，写成 `name_i18n = {lang: name}` |
 
 ---
 

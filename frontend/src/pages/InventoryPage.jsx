@@ -14,6 +14,7 @@ import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { fmtAmount, groupInventory } from '@/lib/inventoryView'
+import { localName } from '@/lib/localName'
 
 // 区域: key 用于过滤, labelKey 用于 i18n 显示
 const ZONES = [
@@ -71,7 +72,7 @@ export function InventoryPage() {
         [res],
     )
     const ingInfo = (id) => res?.ingredients?.[id] || {}
-    const nameOf = (id) => ingInfo(id).name || t('inventory.food', { id })
+    const nameOf = (id) => localName(ingInfo(id).name, ingInfo(id).name_i18n) || t('inventory.food', { id })
 
     function toggleExpand(key) {
         setExpanded((prev) => {

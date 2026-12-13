@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -18,7 +18,12 @@ from app.ai.models import AiGenerationLog
 from app.ai.prompts import build_meal_plan_message, build_user_message
 from app.core.config import get_settings
 from app.core.errors import AppError
-from app.ingredients.access import normalize_name, visible_to
+from app.ingredients.access import (
+    local_name,
+    normalize_name,
+    translated_name_equals,
+    visible_to,
+)
 from app.ingredients.models import Ingredient
 from app.inventory.models import InventoryItem
 from app.meal_plans.schemas import AMOUNT_MAX
@@ -143,12 +148,14 @@ def _num(v):
 
 async def _dedupe_or_create_ingredient(db, user, name: str, per100g: dict | None) -> Ingredient:
     """新食材: 先按规范化名去重(全局或本人私有)。命中 → 复用(用库里准确营养);
-    没有 → 新建(克本位 + AI 估算营养, source=ai_generated, private)。不 commit。"""
+    没有 → 新建(克本位 + AI 估算营养, source=ai_generated, private)。不 commit。
+    去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。规范名命中优先。"""
     norm = normalize_name(name)
+    canonical_hit = Ingredient.name_normalized == norm
     ing = (await db.execute(
         select(Ingredient).where(
-            Ingredient.name_normalized == norm, visible_to(user.id),
-        ).order_by(Ingredient.id).limit(1)
+            or_(canonical_hit, translated_name_equals(norm)), visible_to(user.id),
+        ).order_by(canonical_hit.desc(), Ingredient.id).limit(1)
     )).scalar_one_or_none()
     if ing is not None:
         return ing                         # 命中: 用库里的准确营养, 不用 AI 估
@@ -271,12 +278,13 @@ class EmptyRecipeCatalogError(Exception):
         self.code = code
 
 
-async def _variant_catalog(db: AsyncSession, user_id) -> list[dict]:
-    """grounding 数据: 用户可见菜谱的所有 variant + 主料名(供 AI 挑选排布)。"""
+async def _variant_catalog(db: AsyncSession, user_id, language: str | None = None) -> list[dict]:
+    """grounding 数据: 用户可见菜谱的所有 variant + 主料名(供 AI 挑选排布)。
+    主料名按生成语言给(I18N-3): 中文生成时 AI 看到中文名。"""
     rows = (await db.execute(
         select(
             RecipeVariant.id, Recipe.name, RecipeVariant.name,
-            Ingredient.name, RecipeIngredient.ingredient_id,
+            Ingredient.name, Ingredient.name_i18n, RecipeIngredient.ingredient_id,
         )
         .join(Recipe, Recipe.id == RecipeVariant.recipe_id)
         .join(RecipeIngredient, RecipeIngredient.recipe_variant_id == RecipeVariant.id)
@@ -285,12 +293,12 @@ async def _variant_catalog(db: AsyncSession, user_id) -> list[dict]:
     )).all()
 
     catalog: dict[int, dict] = {}
-    for v_id, r_name, v_name, ing_name, ing_id in rows:
+    for v_id, r_name, v_name, ing_name, ing_i18n, ing_id in rows:
         c = catalog.setdefault(v_id, {
             "variant_id": v_id, "recipe_name": r_name,
             "variant_name": v_name, "ingredients": [], "ingredient_ids": [],
         })
-        c["ingredients"].append(ing_name)
+        c["ingredients"].append(local_name(ing_name, ing_i18n, language))
         c["ingredient_ids"].append(ing_id)
     return list(catalog.values())
 
@@ -356,12 +364,17 @@ def _validate_plan(tool_input: dict, catalog_ids: set[int], days: int,
     return entries
 
 
-async def _ingredient_palette(db: AsyncSession, user_id, *, only_ids=None) -> list[dict]:
+async def _ingredient_palette(
+    db: AsyncSession, user_id, *, only_ids=None, language: str | None = None
+) -> list[dict]:
     """现编新菜谱的 grounding: 用户可见食材(全局或本人私有)的 id + 名字 + 规范单位。
     only_ids 给定时只取这些(用于"只用库存"—— 限定在库存食材里现编)。
-    上限 80 条(控 prompt 体积); 先放自己建的、再按名字排, 截断结果稳定可复现。"""
+    上限 80 条(控 prompt 体积); 先放自己建的、再按名字排, 截断结果稳定可复现。
+    名字按生成语言给(I18N-3); 截断顺序仍按规范名, 与语言无关。"""
     stmt = (
-        select(Ingredient.id, Ingredient.name, Ingredient.nutrition_basis_unit)
+        select(
+            Ingredient.id, Ingredient.name, Ingredient.nutrition_basis_unit, Ingredient.name_i18n
+        )
         .where(visible_to(user_id))
         .order_by((Ingredient.created_by_user_id == user_id).desc(), Ingredient.name)
     )
@@ -370,7 +383,9 @@ async def _ingredient_palette(db: AsyncSession, user_id, *, only_ids=None) -> li
             return []
         stmt = stmt.where(Ingredient.id.in_(only_ids))
     rows = (await db.execute(stmt.limit(80))).all()
-    return [{"id": r[0], "name": r[1], "unit": r[2] or "g"} for r in rows]
+    return [
+        {"id": r[0], "name": local_name(r[1], r[3], language), "unit": r[2] or "g"} for r in rows
+    ]
 
 
 async def _log_plan_success(db, user, result, prompt, model) -> None:
@@ -408,7 +423,7 @@ async def generate_meal_plan(
     inventory_only = ingredient_source == "inventory"
     stock = await _inventory_ingredient_ids(db, user.id) if inventory_only else None
 
-    catalog = await _variant_catalog(db, user.id)
+    catalog = await _variant_catalog(db, user.id, language)
     if inventory_only:
         catalog = [
             c for c in catalog
@@ -416,7 +431,10 @@ async def generate_meal_plan(
         ]
 
     # 现编需要食材调色板(库存模式限定库存食材)
-    palette = await _ingredient_palette(db, user.id, only_ids=stock) if allow_new else []
+    palette = (
+        await _ingredient_palette(db, user.id, only_ids=stock, language=language)
+        if allow_new else []
+    )
     palette_ids = {p["id"] for p in palette}
 
     # 无已有做法 且 不允许现编(或现编但也没食材) → 无从生成

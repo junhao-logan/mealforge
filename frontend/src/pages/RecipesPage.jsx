@@ -10,6 +10,7 @@ import { Link } from 'react-router'
 import { Card } from '@/components/ui/card'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
+import { localName } from '@/lib/localName'
 
 // 来源 → i18n 键
 const SOURCE_KEY = {
@@ -152,7 +153,7 @@ function IngredientRow({ ingredient }) {
         <div className="flex items-center justify-between text-sm">
             <span className="flex items-center gap-2 text-slate-700">
                 <Icon className={`h-4 w-4 ${color}`} />
-                {ingredient.name}
+                {localName(ingredient.name, ingredient.name_i18n)}
             </span>
             <span className={`text-xs ${color}`}>{label}</span>
         </div>

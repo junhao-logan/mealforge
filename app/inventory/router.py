@@ -59,6 +59,7 @@ async def list_inventory(
                     item.expires_at, today, settings.inventory_expiry_warning_days
                 ),
                 "ingredient_name": briefs.get(item.ingredient_id, {}).get("name"),
+                "ingredient_name_i18n": briefs.get(item.ingredient_id, {}).get("name_i18n", {}),
                 "unit": briefs.get(item.ingredient_id, {}).get("unit", "g"),
             }
         )

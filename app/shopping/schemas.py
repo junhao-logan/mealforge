@@ -46,6 +46,7 @@ class ShoppingListItemRead(BaseModel):
     notes: str | None
     # A8: 食材名与规范单位(纯文本项为 None / "g")
     ingredient_name: str | None = None
+    ingredient_name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str = "g"
 
 
@@ -100,6 +101,7 @@ class PreviewItem(BaseModel):
     """库存预扣视图一行(I6): 实际 / 需求 / 预计剩余(可负)。"""
     ingredient_id: int
     name: str | None = None
+    name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str = "g"                      # 规范单位
     actual_grams: Decimal
     demand_grams: Decimal

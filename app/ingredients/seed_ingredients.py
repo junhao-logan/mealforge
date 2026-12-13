@@ -38,6 +38,19 @@ MACRO_IDS = {NUTRIENT_PROTEIN, NUTRIENT_FAT, NUTRIENT_CARB}
 ENERGY_IDS = set(ENERGY_PRIORITY)
 
 
+# manifest 的 name 列是英文规范名; 其余 name_<语言码> 列(如 name_zh)自动进 name_i18n(I18N-3)。
+# 加一种语言 = manifest 加一列 + 写一个回填迁移(已发布迁移不读 manifest, 见 c2d8f4a61b93)。
+MANIFEST_NAME_LANG = "en"
+
+
+def manifest_name_i18n(row: dict[str, str]) -> dict[str, str]:
+    names = {MANIFEST_NAME_LANG: row["name"].strip()}
+    for col, value in row.items():
+        if col.startswith("name_") and col != "name_normalized" and (value or "").strip():
+            names[col.removeprefix("name_")] = value.strip()
+    return names
+
+
 def load_manifest() -> dict[str, dict]:
     rows: dict[str, dict] = {}
     with MANIFEST_PATH.open(encoding="utf-8") as f:
@@ -45,6 +58,7 @@ def load_manifest() -> dict[str, dict]:
             fdc_id = r["fdc_id"].strip()
             rows[fdc_id] = {  # dict 按 fdc_id 去重, 防 manifest 误写重复行
                 "name": r["name"].strip(),
+                "name_i18n": manifest_name_i18n(r),
                 "category": (r["category"] or "").strip() or None,
                 "default_unit": r["default_unit"].strip(),
                 "grams_per_unit": Decimal(r["grams_per_unit"]),
@@ -94,6 +108,7 @@ def build_rows(manifest: dict[str, dict], nutrients: dict[str, dict]) -> list[di
         {
             "name": meta["name"],
             "name_normalized": normalize_name(meta["name"]),
+            "name_i18n": meta["name_i18n"],
             "category": meta["category"],
             "per_100g_calories": nutrients[fdc_id]["calories"],
             "per_100g_protein": nutrients[fdc_id]["protein"],
@@ -129,6 +144,7 @@ async def upsert(rows: list[dict]) -> None:
                 "per_100g_fat": stmt.excluded.per_100g_fat,
                 "name": stmt.excluded.name,
                 "name_normalized": stmt.excluded.name_normalized,
+                "name_i18n": stmt.excluded.name_i18n,
                 "category": stmt.excluded.category,
                 "default_unit": stmt.excluded.default_unit,
                 "grams_per_unit": stmt.excluded.grams_per_unit,

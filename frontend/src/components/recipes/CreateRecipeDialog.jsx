@@ -13,6 +13,7 @@ import { useApi } from '@/hooks/useApi'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
+import { localName } from '@/lib/localName'
 
 let rowSeq = 0   // 配料行 id 生成器(只在前端用)
 
@@ -224,7 +225,7 @@ function IngredientRow({ row, onPick, onField, onRemove }) {
         : ['g']
     return (
         <div className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2">
-            <span className="flex-1 truncate text-sm text-slate-800">{row.ingredient.name}</span>
+            <span className="flex-1 truncate text-sm text-slate-800">{localName(row.ingredient.name, row.ingredient.name_i18n)}</span>
             <input
                 type="number"
                 className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
@@ -305,7 +306,7 @@ function InlineIngredientSearch({ onPick, onCreateNew }) {
                             className="flex w-full items-center justify-between rounded-md px-2 py-1.5 text-left text-sm text-slate-800 hover:bg-slate-100"
                             onClick={() => onPick(ing)}
                         >
-                            <span>{ing.name}</span>
+                            <span>{localName(ing.name, ing.name_i18n)}</span>
                             {ing.visibility === 'private' && (
                                 <span className="text-xs text-slate-400">{t('recipes.private')}</span>
                             )}

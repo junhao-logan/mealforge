@@ -7,6 +7,7 @@ from decimal import Decimal
 
 from sqlalchemy import (
     BigInteger,
+    CheckConstraint,
     DateTime,
     ForeignKey,
     Index,
@@ -16,6 +17,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -29,6 +31,13 @@ class Ingredient(Base):
 
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     name_normalized: Mapped[str] = mapped_column(String(200), nullable=False)
+    # 多语言名(I18N-3): {"en": "Chicken breast (raw)", "zh": "鸡胸肉（生）"}。
+    # name 仍是规范名(唯一必填); 用户 / AI 新建的食材这里是 {}。
+    # 显示时前端按界面语言挑, 没有就用 name。
+    # JSONB 而非 name_zh 列: 加语言不改表; 搜索 / 排序 / AI 都能用上(前端字典做不到)。
+    name_i18n: Mapped[dict[str, str]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
     category: Mapped[str | None] = mapped_column(String(50))
 
     # 营养 (per 100g) —— 全部 nullable: 0 ≠ unknown (D2)
@@ -99,6 +108,9 @@ class Ingredient(Base):
         return [canonical]
 
     __table_args__ = (
+        CheckConstraint(
+            "jsonb_typeof(name_i18n) = 'object'", name="name_i18n_object"
+        ),
         Index("idx_ingredients_name_normalized", "name_normalized"),
         Index("idx_ingredients_category", "category"),
         Index("idx_ingredients_source", "source"),

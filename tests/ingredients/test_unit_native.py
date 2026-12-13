@@ -67,7 +67,8 @@ async def test_inventory_rejects_grams_for_unit_native(api_client):
     })
     assert resp.status_code == 422
     assert error_code(resp) == "ingredient.unit_not_allowed"
-    assert resp.json()["detail"]["params"] == {"name": "包子", "unit": "g", "allowed": ["个"]}
+    assert resp.json()["detail"]["params"] == {
+        "name": "包子", "name_i18n": {}, "unit": "g", "allowed": ["个"]}
 
 
 async def test_mass_ingredient_allows_portion_and_grams(api_client):

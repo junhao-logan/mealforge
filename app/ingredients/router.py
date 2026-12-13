@@ -6,7 +6,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
-from app.ingredients.access import normalize_name, visible_to
+from app.ingredients.access import (
+    localized_sort_key,
+    name_prefix_match,
+    normalize_name,
+    visible_to,
+)
 from app.ingredients.models import Ingredient
 from app.ingredients.schemas import IngredientCreate, IngredientRead
 from app.users.models import User
@@ -27,6 +32,8 @@ async def list_ingredients(
     sort: str | None = Query(None),
     # 范围: 'mine'(只看自己建的) / 'all'(缺省, 可见性过滤)
     scope: str | None = Query(None),
+    # 界面语言(I18N-3): sort=name 时按该语言的译名排, 没译名的按规范名
+    lang: str | None = Query(None, max_length=10, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$"),
 ) -> list[Ingredient]:
     if scope == "mine":
         # 我的食物: 只看自己创建的(不论可见性)
@@ -36,14 +43,15 @@ async def list_ingredients(
         stmt = select(Ingredient).where(visible_to(user.id))
 
     if name:
-        # 查询词也 normalize,跟入库一致; LIKE 'xxx%' 前缀匹配走 name_normalized 索引
-        stmt = stmt.where(Ingredient.name_normalized.like(f"{normalize_name(name)}%"))
+        # 规范名或任一译名前缀匹配(I18N-3); 查询词 normalize 并转义 LIKE 通配符
+        stmt = stmt.where(name_prefix_match(name))
 
     # 排序(补 id 兜底保证全序稳定分页)
     if sort == "recent":
         stmt = stmt.order_by(Ingredient.id.desc())          # 最近添加
     elif sort == "name":
-        stmt = stmt.order_by(Ingredient.name_normalized.asc(), Ingredient.id.asc())  # 字母
+        # 字母序; 带 lang 时按该语言的译名(I18N-3)
+        stmt = stmt.order_by(localized_sort_key(lang).asc(), Ingredient.id.asc())
     else:
         stmt = stmt.order_by(Ingredient.id)                 # 缺省: id 升序(旧行为)
     stmt = stmt.offset(skip).limit(limit)

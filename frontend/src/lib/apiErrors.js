@@ -10,6 +10,7 @@
 
 import i18n from '@/i18n'
 import { unitLabel } from '@/lib/units'
+import { localName } from '@/lib/localName'
 
 // 后端字段名 → 表单上的标签 key(目前只有营养目标「缺哪些身体数据」用到)
 const FIELD_LABEL_KEYS = {
@@ -45,7 +46,9 @@ function localizeParams(params = {}) {
     }
     if (Array.isArray(params.fields)) out.fields = formatList(params.fields.map(fieldLabel))
     if (Array.isArray(params.ids)) out.ids = formatList(params.ids.map((id) => `#${id}`))
-    // name: 食材规范名, 暂原样显示; 内置食材译名(name_i18n)上线后在这里挑本语言名
+    // name: 食材规范名 + name_i18n 译名(I18N-3) → 本语言名
+    if (typeof params.name === 'string') out.name = localName(params.name, params.name_i18n)
+    delete out.name_i18n
     return out
 }
 

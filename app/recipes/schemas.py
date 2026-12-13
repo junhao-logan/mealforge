@@ -44,6 +44,10 @@ class RecipeIngredientRead(BaseModel):
     ingredient_name: str | None = Field(
         default=None, validation_alias=AliasPath("ingredient", "name")
     )
+    # I18N-3 译名(同样随配料返回)
+    ingredient_name_i18n: dict[str, str] = Field(
+        default_factory=dict, validation_alias=AliasPath("ingredient", "name_i18n")
+    )
 
 
 class RecipeVariantRead(BaseModel):
@@ -91,12 +95,14 @@ class RecipeListItem(BaseModel):
 class MissingIngredient(BaseModel):
     id: int
     name: str
+    name_i18n: dict[str, str] = Field(default_factory=dict)
 
 
 class IngredientStatus(BaseModel):
     """反向推荐里, 某道菜的一样配料 + 库存判定的三态。"""
     id: int
     name: str
+    name_i18n: dict[str, str] = Field(default_factory=dict)
     status: str   # 'have'(够) / 'partial'(不够) / 'missing'(没有)
 
 
