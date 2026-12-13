@@ -6,7 +6,7 @@
 // 2. 统一 base URL、JSON 头、错误处理
 // 3. 页面只调 api.get('/inventory') 这种, 不关心 token / 拼 header
 
-import i18n from '@/i18n'
+import { parseApiError } from '@/lib/apiErrors'
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
 
@@ -45,29 +45,21 @@ async function request(method, path, { token, body, params } = {}) {
     const data = await resp.json().catch(() => null)
 
     if (!resp.ok) {
-        // 后端错误统一抛出。detail 可能是字符串、数组(校验错误)或对象,
-        // 统一提成可读字符串, 避免页面显示 [object Object]。
-        throw new ApiError(extractDetail(data, resp.status), resp.status)
+        // 后端错误统一抛出: 错误码按界面语言翻译成 message(I18N-2, 见 lib/apiErrors.js),
+        // 页面照旧显示 e.message; 需要分支时看 e.code(同是 400 可能是不同原因)。
+        const { message, code, params } = parseApiError(data, resp.status)
+        throw new ApiError(message, resp.status, code, params)
     }
     return data
 }
 
-function extractDetail(data, status) {
-    const d = data?.detail
-    if (typeof d === 'string') return d
-    if (Array.isArray(d)) {
-        // FastAPI 校验错误: [{loc, msg, ...}] → 取 msg 拼接
-        return d.map((e) => e?.msg || JSON.stringify(e)).join('; ')
-    }
-    if (d && typeof d === 'object') return JSON.stringify(d)
-    return i18n.t('common.requestFailed', { status })
-}
-
 export class ApiError extends Error {
-    constructor(message, status) {
+    constructor(message, status, code = null, params = {}) {
         super(message)
         this.name = 'ApiError'
         this.status = status
+        this.code = code       // 后端错误码, 如 'ai.empty_inventory'; 非 AppError 时为 null
+        this.params = params   // 错误码参数(原始值, 未按语言加工)
     }
 }
 
