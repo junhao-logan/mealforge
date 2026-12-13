@@ -1,17 +1,16 @@
-// src/App.jsx —— 路由表 + 登录保护
+// src/App.jsx —— 路由表 + 登录保护(页面懒加载, 见 pages/lazyPages.js)
 import { SignedIn, SignedOut, SignInButton } from '@clerk/clerk-react'
 import { useTranslation } from 'react-i18next'
 import { Route, Routes } from 'react-router'
 
 import { AppLayout } from '@/components/layout/AppLayout'
-import { AccountPage } from '@/pages/AccountPage'
-import { DashboardPage } from '@/pages/DashboardPage'
-import { InventoryPage } from '@/pages/InventoryPage'
-import { MealPlansPage } from '@/pages/MealPlansPage'
-import { NutritionPage } from '@/pages/NutritionPage'
-import { RecipeDetailPage } from '@/pages/RecipeDetailPage'
-import { RecipesPage } from '@/pages/RecipesPage'
-import { ShoppingPage } from '@/pages/ShoppingPage'
+import { pages } from '@/pages/lazyPages'
+
+// 页面按路由懒加载(D-F8); 加载中的占位在 AppLayout 的 Suspense 里
+const {
+  AccountPage, DashboardPage, InventoryPage, MealPlansPage,
+  NutritionPage, RecipeDetailPage, RecipesPage, ShoppingPage,
+} = pages
 
 function LandingPage() {
   const { t } = useTranslation()
