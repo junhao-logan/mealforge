@@ -2,12 +2,12 @@ import asyncio
 from logging.config import fileConfig
 
 from sqlalchemy import pool
-from sqlalchemy.ext.asyncio import async_engine_from_config
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
 from app.ai import models as _ai_models  # noqa: F401
 from app.core.config import get_settings
-from app.core.database import Base
+from app.core.database import Base, _build_connect_args, migration_database_url
 from app.ingredients import models as _ingredients_models  # noqa: F401
 from app.inventory import models as _inventory_models  # noqa: F401   
 from app.meal_plans import models as _meal_plans_models  # noqa: F401
@@ -20,7 +20,13 @@ from app.shopping import models as _shopping_models  # noqa: F401
 from app.users import models as _users_models  # noqa: F401
 
 config = context.config
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+
+# 迁移连接(DEP12 / 技术债 #20): Neon 时改走直连地址, 并复用应用的连接参数(SSL、语句缓存)。
+# 不经 config.set_main_option: configparser 会把密码里的 % 当插值语法。
+_settings = get_settings()
+MIGRATION_URL = migration_database_url(
+    _settings.database_url, _settings.database_url_direct
+)
 
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
@@ -39,10 +45,10 @@ def do_run_migrations(connection) -> None:
 
 
 async def run_async_migrations() -> None:
-    connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
-        prefix="sqlalchemy.",
+    connectable = create_async_engine(
+        MIGRATION_URL,
         poolclass=pool.NullPool,
+        connect_args=_build_connect_args(MIGRATION_URL),
     )
     async with connectable.connect() as connection:
         await connection.run_sync(do_run_migrations)
@@ -51,7 +57,7 @@ async def run_async_migrations() -> None:
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=get_settings().database_url,
+        url=MIGRATION_URL,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},

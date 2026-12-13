@@ -16,7 +16,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from app.core.config import get_settings
-from app.core.database import _build_connect_args, engine
+from app.core.database import _build_connect_args, engine, migration_database_url
 
 
 def _describe_url(name: str, raw: str | None) -> None:
@@ -47,6 +47,10 @@ async def main() -> None:
     print("== F4 database url ==")
     _describe_url("DATABASE_URL", settings.database_url)
     _describe_url("DATABASE_URL_DIRECT env", os.environ.get("DATABASE_URL_DIRECT"))
+    _describe_url(
+        "migration url (alembic)",
+        migration_database_url(settings.database_url, settings.database_url_direct),
+    )
 
     print("== F2 default plans ==")
     async with engine.connect() as conn:

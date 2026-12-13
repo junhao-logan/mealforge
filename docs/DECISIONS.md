@@ -684,7 +684,7 @@
 | 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ 待做（一行） |
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ✅ 2026-12-13 换成 React Query 取数，12 处清零，规则恢复为 error（D-F9；原误编为 #13，第 2 批更正） |
 | 19 | ~~默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错~~ | 2026-09-24 审查 | ✅ 2026-12-13（部分唯一索引 `a4c7e2b9d1f0` + `ON CONFLICT DO NOTHING`，见修订 2026-12-13 第 6 条） |
-| 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
+| 20 | ~~`alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置~~ | 2026-09-24 审查 | ✅ 2026-12-13（DEP12：线上确认是 pooled 地址；迁移改走推导出的直连地址 + 复用连接参数） |
 | 21 | ~~食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）~~ | I18N-3 | ✅ 2026-12-13（D-P6：生成列 + pg_trgm，最坏 p95 195 → 17 ms） |
 | 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |
 | 23 | AI 新建的食材 `name` 是生成时的语言，但没记是哪种语言（`name_i18n` 为空） | I18N-3 | ⏳ 第 4 批：确认草稿时带上生成语言，写成 `name_i18n = {lang: name}` |
@@ -1085,6 +1085,14 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
   前端 build 步骤给占位 `pk_test_` key 和占位 API 地址（非秘密，产物不部署），真实产物约 604 kB
 - **备选（否决）**：拆成 `ci.yml` + `deploy.yml` —— `needs` 不能跨文件，部署就不再保证「门禁先过」（`workflow_run` 能串但更绕）
 - **待 Logan 设置**：分支保护里把 `test`、`frontend` 设为合并前必须通过
+
+### DEP12 — 迁移走 Neon 直连地址 + 复用连接参数 ✅ 2026-12-13（BACKLOG F4）
+
+- **问题**（技术债 #20）：`alembic/env.py` 自己建引擎，不带 `_build_connect_args`（SSL、关语句缓存），而线上诊断显示 `DATABASE_URL` 是 Neon **pooled** 地址，即 Fly `release_command` 的迁移一直走 PgBouncer 事务模式。能跑通是因为 asyncpg 默认 `ssl=prefer` 会先试 SSL，且每个迁移在一个事务里完成；但 Neon 官方建议迁移用直连（会话级 SET / advisory lock / prepared statement 在事务池里不可靠，长 DDL 占住池子）。另一个潜在问题：`config.set_main_option` 走 configparser，密码含 `%` 时直接报 `invalid interpolation syntax`（本地复现）。
+- **决定**：`app/core/database.py` 新增 `migration_database_url()`：优先 `DATABASE_URL_DIRECT`（可选）；否则 Neon pooled 主机名去掉 `-pooler` 推导直连地址；其余（本地 / 非 Neon）原样。`env.py` 用它 `create_async_engine(..., connect_args=_build_connect_args(url))`，不再经过 configparser。
+- **为什么自动推导而不是新加 secret**：Neon 的直连 / pooled 是同一个库、同一套账号密码，只差主机名；推导规则是 Neon 文档写明的命名约定。少一个要手动同步的 secret（换密码时不会只改一处）。保留 `DATABASE_URL_DIRECT` 覆盖，防止 Neon 改命名。
+- **风险兜底**：直连失败 → `release_command` 失败 → Fly 中止部署，旧版本继续跑（DEP6），不会出现半迁移状态。
+- **验证**：线上只读诊断新增「migration url」一行，显示推导后的主机类型。
 
 ## Week 11 部署收尾（2026-08-23）
 

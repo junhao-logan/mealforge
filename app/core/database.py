@@ -1,6 +1,7 @@
 from collections.abc import AsyncGenerator
 
 from sqlalchemy import MetaData
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -59,6 +60,27 @@ def _build_connect_args(database_url: str) -> dict:
             "ssl": True,                # 启用 SSL(Neon 强制); 替代 URL 里的 sslmode 参数
         }
     return {"server_settings": {"plan_cache_mode": "force_custom_plan"}}
+
+
+def migration_database_url(database_url: str, override: str = "") -> str:
+    """迁移(alembic / Fly release_command)用的连接串(DEP12)。
+
+    Neon 建议迁移走直连而不是 PgBouncer 池: 事务模式下会话级状态(SET、advisory lock、
+    prepared statement)不可靠, 长 DDL 也会占住池子。直连主机名 = pooled 主机名去掉 "-pooler"
+    (ep-xxx-pooler.us-east-2.aws.neon.tech → ep-xxx.us-east-2.aws.neon.tech), 同一个库、
+    同一套账号密码, 所以不需要额外的 secret。
+
+    优先级: 显式 override(DATABASE_URL_DIRECT) > 自动推导 > 原样返回(本地 / 非 Neon)。
+    """
+    if override:
+        return override
+    url = make_url(database_url)
+    host = url.host or ""
+    if "neon.tech" in host and "-pooler." in host:
+        return url.set(host=host.replace("-pooler.", ".", 1)).render_as_string(
+            hide_password=False
+        )
+    return database_url
 
 
 engine = create_async_engine(
