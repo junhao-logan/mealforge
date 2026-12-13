@@ -893,3 +893,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - 纯文档 PR（#4）：DEP10 指向技术债 #18、#5 标完成、#17 改「待做」、DECISIONS 目录补 I18N 并统一 D-AI、CHANGELOG 重复的 Chat 13/14 重新编号
 - PR 也跑 CI 门禁（test + frontend），只有 push 到 main 才部署；CI 前端构建带占位 Clerk key，页面代码真正参与编译（DEP11）
+
+## 2026-12-13 — 第 3 批 ①：测速脚本 + 基线
+
+- 新增 `scripts/bench/seed.py`（10 万双语食材合成库，库名必须带 bench）和 `scripts/bench/run.py`（14 个场景，p50 / p95 / p99，`--explain`）
+- 新增 `docs/BENCHMARKS.md`（方法 + 结果）和 `docs/bench/baseline.json`（原始数据 + EXPLAIN）
+- 基线：搜索命中少时整表扫描约 175 ms（#21）；多个接口 p95 被 Python GC 拉高（新技术债 #24）；daily-summary 缓存只省约 2 ms
+- 决策 D-P5（本地合成数据 + 进程内真实应用，不测生产）
