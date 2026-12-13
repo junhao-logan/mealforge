@@ -762,6 +762,19 @@
 - 流程:PUT /users/me/body-metrics(存身体数据)→ POST /users/me/nutrition-goal/compute(算 TDEE,身体数据没填齐后端 422)。
 - **端点前缀提醒**:nutrition router prefix = `/users/me`(非 `/nutrition`);shopping = `/shopping-lists`(非 `/shopping`)。前端拼路径前务必确认后端 prefix。
 
+### D-F8 — 前端按路由懒加载 + 稳定的第三方库 chunk ✅ 2026-12-13（第 3 批）
+
+- **问题**：整个应用打成一个 605 kB（gzip 180 kB）的 JS，登录页也要全部下载；每次部署哪怕只改一个页面，文件名都会变，回访用户又得重新下载整整 605 kB。
+- **决定**（Logan 2026-12-13 确认的四件事）：
+  1. 8 个页面 `React.lazy` 懒加载（`src/pages/lazyPages.js` 集中管理），`AppLayout` 里用 `Suspense` 包住 `<Outlet />`：加载时侧栏不动，内容区显示 `t('common.loading')`。
+  2. `vite.config.js` 的 `codeSplitting.groups` 分出四个稳定 chunk：`react`（react / react-dom / scheduler / react-router）、`clerk`、`i18n`（i18next + `src/i18n/`）、`shared`（lucide / clsx / tailwind-merge / cva + `src/lib/utils.js`）。
+  3. 外壳挂载后空闲时预取其余页面（Safari 没有 `requestIdleCallback`，退回 2 秒后）。
+  4. `vite:preloadError` 时自动刷新一次（sessionStorage 记时间，10 秒内不重复）：Cloudflare Pages 只保留最新版本的文件，部署后旧标签页去拉旧 chunk 会 404 → 白屏。
+- **为什么分 `i18n` / `shared` 两组**：只分 react / clerk 时，页面 chunk 还会从入口 chunk 里 import 共用的东西（图标工厂、`cn`、i18n 实例），而入口里写着所有页面的文件名 → 改一个页面，入口 hash 变，所有页面 hash 跟着变（实测改 InventoryPage 一行要重新下载 215 kB）。把这些共用模块挪出入口后，同样的改动只变入口 + 该页面两个文件（30 kB）。
+- **为什么 `shared` 只放这几个**：试过把整个 `src/lib` / `src/hooks` 放进去，登录页从 439 kB 涨到 512 kB（把只有页面才用的代码也拉进了首屏）。
+- **效果**（`frontend/scripts/bundle-report.mjs`，按构建清单算首屏 JS）：登录页 605 → 439 kB（gzip 180 → 139，−23%）；首页 605 → 519 kB（gzip 180 → 167）；部署后只改一个页面时，回访用户重新下载 605 → 30 kB（gzip 180 → 9，−95%）。剩下的大头是 React（229 kB）和 Clerk（91 kB），所有页面都离不开。
+- **备选（否决）**：不拆 vendor（缓存收益没有）；把所有 node_modules 打成一个 vendor（UI 组件库 / dialog 会进首屏）；按语言懒加载翻译文件（两份合计 35 kB，gzip 后约 10 kB，不值得多一次请求和闪烁）。
+
 ---
 
 ## DEP 系列 — 部署决策（Week 11）
