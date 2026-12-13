@@ -12,6 +12,9 @@ class Settings(BaseSettings):
 
     app_env: str = "local"
     database_url: str
+    # 迁移专用连接(可选, DEP12): 留空时由 database_url 推导 ——
+    # Neon pooled 主机名去掉 "-pooler" 即直连地址。只在推导不对时才需要设。
+    database_url_direct: str = ""
     redis_url: str = "redis://localhost:6379/0"
 
     # --- Clerk ---

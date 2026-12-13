@@ -44,5 +44,6 @@ primary_region = "iad"   # Ashburn, 美东 — 对齐 Neon(us-east-2)/ Upstash(u
 # ── 部署时自动迁移(DEP6) ──
 # 每次 deploy, Fly 先在一台临时机器上跑这条命令, 成功了才把新版本放上线。
 # 迁移失败 -> 整次部署中止, 旧版本继续跑(不会出现"代码上线但表没建")。
+# 迁移连接走 Neon 直连地址(由 DATABASE_URL 去掉 "-pooler" 推导, DEP12), 不走 PgBouncer 池。
 [deploy]
   release_command = "alembic upgrade head"
