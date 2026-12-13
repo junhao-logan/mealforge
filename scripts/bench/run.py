@@ -120,7 +120,11 @@ async def main(args: argparse.Namespace) -> None:
 
     results = []
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://bench") as client:
+    # ASGITransport 不跑 lifespan; 手动进入, 让启动逻辑(如 D-P7 的 gc.freeze)与 uvicorn 一致
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=transport, base_url="http://bench") as client,
+    ):
         for sc in scenarios:
             samples: list[float] = []
             for i in range(args.warmup + args.runs):

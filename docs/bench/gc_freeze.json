@@ -1,0 +1,188 @@
+{
+  "meta": {
+    "label": "gc.freeze (D-P7)",
+    "measured_at": "2026-12-13T09:03:41+00:00",
+    "git_sha": "0331642 + PR 分支改动（D-P7）",
+    "ingredients": 100050,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "db_collation": "C.UTF-8",
+    "python": "3.12.3",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "warmup": 20,
+    "runs": 200
+  },
+  "results": [
+    {
+      "scenario": "食材搜索 · 英文常见词 chicken",
+      "path": "/ingredients?name=chicken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 9.91,
+      "p95_ms": 11.62,
+      "p99_ms": 14.22,
+      "mean_ms": 10.11,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 中文常见词 鸡胸",
+      "path": "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 17.22,
+      "p95_ms": 19.09,
+      "p99_ms": 19.6,
+      "mean_ms": 17.4,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 精确长词(少量命中)",
+      "path": "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 4.57,
+      "p95_ms": 4.86,
+      "p99_ms": 5.3,
+      "mean_ms": 4.61,
+      "items": 5
+    },
+    {
+      "scenario": "食材搜索 · 无结果 zzzz",
+      "path": "/ingredients?name=zzzz&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 3.83,
+      "p95_ms": 4.11,
+      "p99_ms": 4.52,
+      "mean_ms": 3.87,
+      "items": 0
+    },
+    {
+      "scenario": "食材浏览 · 按中文名排序",
+      "path": "/ingredients?limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 35.32,
+      "p95_ms": 40.69,
+      "p99_ms": 44.39,
+      "mean_ms": 36.16,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 词中间 breast",
+      "path": "/ingredients?name=breast&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 6.81,
+      "p95_ms": 7.44,
+      "p99_ms": 7.93,
+      "mean_ms": 6.9,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 单个汉字 蛋",
+      "path": "/ingredients?name=蛋&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 16.04,
+      "p95_ms": 18.19,
+      "p99_ms": 19.09,
+      "mean_ms": 16.42,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 拼写容错 chiken",
+      "path": "/ingredients?name=chiken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 60.14,
+      "p95_ms": 66.06,
+      "p99_ms": 75.81,
+      "mean_ms": 60.97,
+      "items": 50
+    },
+    {
+      "scenario": "每日营养 · 缓存未命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 4.12,
+      "p95_ms": 4.41,
+      "p99_ms": 5.24,
+      "mean_ms": 4.12,
+      "items": null
+    },
+    {
+      "scenario": "每日营养 · 缓存命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.15,
+      "p95_ms": 2.48,
+      "p99_ms": 2.61,
+      "mean_ms": 2.16,
+      "items": null
+    },
+    {
+      "scenario": "周计划详情",
+      "path": "/meal-plans/3",
+      "runs": 200,
+      "p50_ms": 3.14,
+      "p95_ms": 3.35,
+      "p99_ms": 3.47,
+      "mean_ms": 3.17,
+      "items": null
+    },
+    {
+      "scenario": "日历 · 一周餐次",
+      "path": "/meal-plans/entries?start=2026-12-07&end=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.74,
+      "p95_ms": 3.76,
+      "p99_ms": 4.35,
+      "mean_ms": 2.87,
+      "items": 21
+    },
+    {
+      "scenario": "库存列表",
+      "path": "/inventory",
+      "runs": 200,
+      "p50_ms": 12.19,
+      "p95_ms": 15.57,
+      "p99_ms": 16.85,
+      "mean_ms": 12.53,
+      "items": 300
+    },
+    {
+      "scenario": "库存预留视图",
+      "path": "/inventory/reservations",
+      "runs": 200,
+      "p50_ms": 17.29,
+      "p95_ms": 21.53,
+      "p99_ms": 22.55,
+      "mean_ms": 17.67,
+      "items": null
+    },
+    {
+      "scenario": "采购缺口预览",
+      "path": "/shopping-lists/preview",
+      "runs": 200,
+      "p50_ms": 10.81,
+      "p95_ms": 13.65,
+      "p99_ms": 15.32,
+      "mean_ms": 11.14,
+      "items": 221
+    },
+    {
+      "scenario": "菜谱列表",
+      "path": "/recipes?limit=20",
+      "runs": 200,
+      "p50_ms": 2.93,
+      "p95_ms": 3.45,
+      "p99_ms": 3.59,
+      "mean_ms": 3.01,
+      "items": 20
+    },
+    {
+      "scenario": "反向推荐",
+      "path": "/recipes/recommendations",
+      "runs": 200,
+      "p50_ms": 10.98,
+      "p95_ms": 18.09,
+      "p99_ms": 19.27,
+      "mean_ms": 11.48,
+      "items": 109
+    }
+  ],
+  "explain": {}
+}
