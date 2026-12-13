@@ -15,6 +15,7 @@ import { toISO } from '@/lib/dateRange'
 import { fmtAmount } from '@/lib/inventoryView'
 import { groupListItems } from '@/lib/shoppingView'
 import { unitLabel } from '@/lib/units'
+import { localName } from '@/lib/localName'
 
 export function ShoppingPage() {
     const { t } = useTranslation()
@@ -362,7 +363,7 @@ function ShortfallPreview() {
 
     const shortItems = items.filter((it) => Number(it.projected_remaining_grams) < 0)
     const okItems = items.filter((it) => Number(it.projected_remaining_grams) >= 0)
-    const nameOf = (it) => it.name || t('inventory.food', { id: it.ingredient_id })
+    const nameOf = (it) => localName(it.name, it.name_i18n) || t('inventory.food', { id: it.ingredient_id })
 
     if (items.length === 0) {
         return <State text={t('shopping.noMeals')} />

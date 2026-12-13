@@ -15,6 +15,7 @@ import { useApi } from '@/hooks/useApi'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
+import { localName } from '@/lib/localName'
 
 // 储存区: value 存后端, labelKey 显示
 const ZONES = [
@@ -82,7 +83,8 @@ export function AddInventoryDialog({ onAdded }) {
 
 // ── 视图1: 选食材(tab + 排序 + 搜索 + 创建) ──
 function SelectIngredientView({ onPick, onCreateNew }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const lang = i18n.language || 'en'
     const { call } = useApi()
     const [tab, setTab] = useState('all')          // 'all'(全部食物) | 'mine'(我的食物)
     const [sort, setSort] = useState('recent')     // 'recent'(最近添加) | 'name'(字母)
@@ -99,6 +101,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
                 const params = { limit: 50, sort }
                 if (tab === 'mine') params.scope = 'mine'
                 if (debounced) params.name = debounced
+                if (sort === 'name') params.lang = lang   // I18N-3: 按界面语言的译名排
                 const data = await call(api.get, '/ingredients', { params })
                 if (alive) setResults(data || [])
             } catch {
@@ -109,7 +112,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
         }
         search()
         return () => { alive = false }
-    }, [debounced, sort, tab, call])
+    }, [debounced, sort, tab, call, lang])
 
     const noResult = !loading && results.length === 0 && debounced
 
@@ -158,7 +161,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
                     >
                         <div>
                             <div className="flex items-center gap-1.5 text-sm text-slate-800">
-                                {ing.name}
+                                {localName(ing.name, ing.name_i18n)}
                                 {ing.visibility === 'private' && (
                                     <span className="text-xs text-slate-400">{t('recipes.private')}</span>
                                 )}
@@ -263,7 +266,7 @@ function FillDetailView({ ingredient, onBack, onDone }) {
                 className="flex items-center gap-2 text-sm font-medium text-slate-900"
                 onClick={onBack}
             >
-                ← {ingredient.name}
+                ← {localName(ingredient.name, ingredient.name_i18n)}
             </button>
 
             <div>

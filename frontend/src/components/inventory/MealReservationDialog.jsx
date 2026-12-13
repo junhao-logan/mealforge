@@ -13,6 +13,7 @@ import { api } from '@/lib/api'
 import { daysUntil } from '@/lib/expiry'
 import { fefoCompare, fmtAmount, ZONE_LABEL_KEYS, zoneOf } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
+import { localName } from '@/lib/localName'
 
 export function MealReservationDialog({ entry, reservations, items, onClose, onSaved }) {
     const { t } = useTranslation()
@@ -102,7 +103,7 @@ function LineBlock({ entry, line, reservations, items, onSaved }) {
         <div className="rounded-lg border border-slate-200 p-3">
             <div className="flex items-center justify-between">
                 <div>
-                    <span className="font-medium text-slate-900">{ing.name || t('inventory.food', { id: line.ingredient_id })}</span>
+                    <span className="font-medium text-slate-900">{localName(ing.name, ing.name_i18n) || t('inventory.food', { id: line.ingredient_id })}</span>
                     <span className="ml-2 text-sm text-slate-500">{t('inventory.needs', { amount: amt(line.need) })}</span>
                 </div>
                 {!picking && (

@@ -9,6 +9,7 @@ import { Card } from '@/components/ui/card'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { fmtAmount } from '@/lib/inventoryView'
+import { localName } from '@/lib/localName'
 
 // 来源 → 文案 key(与菜谱列表页一致)
 const SOURCE_KEY = {
@@ -121,7 +122,7 @@ function VariantSection({ variant: v }) {
                 <div className="space-y-1">
                     {v.ingredients.map((ing) => (
                         <div key={ing.id} className="flex justify-between text-sm text-slate-600">
-                            <span>{ing.ingredient_name || t('inventory.food', { id: ing.ingredient_id })}</span>
+                            <span>{localName(ing.ingredient_name, ing.ingredient_name_i18n) || t('inventory.food', { id: ing.ingredient_id })}</span>
                             <span className="text-slate-400">{fmtAmount(ing.input_amount, ing.input_unit)}</span>
                         </div>
                     ))}
