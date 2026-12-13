@@ -1100,6 +1100,7 @@ GitHub Actions（CI/CD 门禁）。全链路生产可用，冒烟全通。
 - **Clerk azp 化解**：auth 代码「`CLERK_AUTHORIZED_PARTIES_RAW` 留空则跳过 azp」，Fly 不设它 = 跳过，
   首部署少一个变量。那个"dev instance 能否加非 localhost origin"的悬置问题就此不需要答案（不走 azp）；
   实测 Clerk dev instance 对 `*.pages.dev` 宽松，登录直接通（DEP5 阶段一验证）。
+  **2026-12-13 补上**：`fly.toml` `[env]` 设 `CLERK_AUTHORIZED_PARTIES_RAW = "https://mealforge.pages.dev"`，生产开始校验 azp（BACKLOG F3 前置步骤；放 `[env]` 而非 secret，因为它是公开域名，进 git 可追溯）。
 - **CORS 只放正式域名**：`fly secrets set CORS_ALLOWED_ORIGINS_RAW="https://mealforge.pages.dev"`，
   不放 Cloudflare 每次部署生成的预览 hash 域名（会被拦）；https + 无尾斜杠。
 - **SPA fallback**：`frontend/public/_redirects` = `/* /index.html 200`，否则直访 `/recipes/12` 会 404（DEP4 已预警）。
