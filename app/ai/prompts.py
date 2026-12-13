@@ -12,6 +12,19 @@ SYSTEM_PROMPT = (
 )
 
 
+# 生成语言 → 写进 prompt 的可读名(F11): 直接写 "zh" 时模型偶尔理解成别的, 写语言名更稳。
+# 不认识的语言码原样给(仍比不写强); 加语言只需加一行。
+LANGUAGE_NAMES = {"zh": "简体中文", "en": "English"}
+
+
+def language_instruction(language: str | None) -> str | None:
+    """「所有生成文字都用 X」那一行; 没给语言 → None(不加, 行为同旧版)。"""
+    if not language:
+        return None
+    name = LANGUAGE_NAMES.get(language) or LANGUAGE_NAMES.get(language.split("-")[0]) or language
+    return f"\n【语言】: 菜谱名、做法、新食材名等所有生成文字都用{name}。"
+
+
 def build_ingredient_catalog(ingredients: list[dict]) -> str:
     """把可用食材清单(grounding 数据)拼成紧凑文本。
     每项只给 id + 名字(+分类), 不给营养详情 —— 省 input token。
@@ -31,8 +44,10 @@ def build_user_message(
     cuisine: str | None = None,
     goal: str | None = None,
     servings: int | None = None,
+    language: str | None = None,
 ) -> str:
-    """拼用户侧 prompt: 可用食材(grounding) + 结构化选项 + 一句自由文本。"""
+    """拼用户侧 prompt: 可用食材(grounding) + 结构化选项 + 一句自由文本。
+    language 给定时要求所有生成文字用该语言(F11); 食材名由调用方按同一语言挑好。"""
     parts = ["【可用食材】(只能用这些, 用 id 引用):", build_ingredient_catalog(ingredients)]
 
     constraints = []
@@ -44,6 +59,8 @@ def build_user_message(
         constraints.append(f"份数: {servings}")
     if constraints:
         parts.append("\n【要求】: " + "; ".join(constraints))
+    if lang_line := language_instruction(language):
+        parts.append(lang_line)
     if free_text:
         parts.append(f"\n【补充说明】: {free_text}")
 
@@ -112,8 +129,8 @@ def build_meal_plan_message(
             "\n【库存约束】: 优先用库存能做的。合理搭配、避免同一道菜过度重复; "
             "如果不足以填满所有餐段, 就少排几餐、留空即可, 不要硬凑。"
         )
-    if language:
-        parts.append(f"\n【语言】: 菜谱名、做法、新食材名等所有生成文字都用 {language}。")
+    if lang_line := language_instruction(language):
+        parts.append(lang_line)
     if free_text:
         parts.append(f"\n【补充说明】: {free_text}")
     parts.append("\n请调用 save_meal_plan 工具生成计划。")

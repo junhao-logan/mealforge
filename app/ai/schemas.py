@@ -11,6 +11,8 @@ class RecipeGenerateRequest(BaseModel):
     cuisine: str | None = Field(default=None, max_length=50)
     goal: str | None = Field(default=None, max_length=50)         # 高蛋白/减脂...
     servings: int | None = Field(default=None, ge=1, le=20)
+    # 界面语言(F11): 菜名 / 做法等生成文字都用它; 不给 = 旧行为(不指定语言)
+    language: str | None = Field(default=None, max_length=10)
 
 class MealPlanGenerateRequest(BaseModel):
     """AI 周计划生成请求。生成只出草稿(不落库), 用户预览确认后再 commit。"""

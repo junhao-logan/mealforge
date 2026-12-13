@@ -19,7 +19,7 @@ const GOALS = [
 ]
 
 export function GenerateRecipeDialog({ onGenerated }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const { call } = useApi()
     const [open, setOpen] = useState(false)
     const [submitting, setSubmitting] = useState(false)
@@ -44,6 +44,8 @@ export function GenerateRecipeDialog({ onGenerated }) {
             if (cuisine.trim()) body.cuisine = cuisine.trim()
             if (goal) body.goal = goal
             if (servings) body.servings = Number(servings)
+            // 生成文字跟随界面语言(F11), 与周计划生成同一写法
+            body.language = (i18n.language || 'en').startsWith('zh') ? 'zh' : 'en'
 
             const created = await call(api.post, '/recipes/generate', { body })
             reset()
