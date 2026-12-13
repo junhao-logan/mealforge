@@ -4,7 +4,8 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dates import today_in
@@ -38,23 +39,36 @@ async def get_or_create_default_plan(
 ) -> MealPlan:
     """取用户的 default plan, 没有就建一个(quick-log 用)。
     default plan: plan_type='default', 首建时 start=end=今天, 后续动态撑大。
-    """
-    plan = (await db.execute(
-        select(MealPlan).where(
-            MealPlan.user_id == user_id,
-            MealPlan.plan_type == "default",
-        )
-    )).scalar_one_or_none()
 
-    if plan is None:
-        today = today or today_in(None)
-        plan = MealPlan(
+    并发安全(D-P8): 「先查后建」在两个首请求同时到达时都会查到「没有」。
+    这里用 INSERT ... ON CONFLICT DO NOTHING 撞部分唯一索引 uq_meal_plans_user_default:
+    后到的事务会等先到的提交, 然后什么都不插, 再查一次拿到先到那条。
+    不抛 IntegrityError, 也就不会让调用方的整个事务回滚。
+    """
+    stmt = select(MealPlan).where(
+        MealPlan.user_id == user_id,
+        MealPlan.plan_type == "default",
+    )
+    plan = (await db.execute(stmt)).scalar_one_or_none()
+    if plan is not None:
+        return plan
+
+    today = today or today_in(None)
+    await db.execute(
+        pg_insert(MealPlan)
+        .values(
             user_id=user_id, name="My Log", plan_type="default",
             start_date=today, end_date=today, is_template=False,
         )
-        db.add(plan)
-        await db.flush()  # flush 拿到 plan.id, 但不 commit(让调用方统一提交)
-    return plan
+        .on_conflict_do_nothing(
+            index_elements=[MealPlan.user_id],
+            # 谓词必须写成字面量: 若绑定成参数($1), Postgres 用通用计划时
+            # 无法证明它匹配部分索引, 报「no unique constraint matching ON CONFLICT」
+            index_where=text("plan_type = 'default'"),
+        )
+    )
+    # 不 commit(让调用方统一提交); 无论是自己插的还是别人刚插的, 都再查一次拿 ORM 对象
+    return (await db.execute(stmt)).scalar_one()
 
 
 def expand_plan_range(plan: MealPlan, d: date) -> None:

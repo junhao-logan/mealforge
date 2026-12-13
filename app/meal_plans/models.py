@@ -72,6 +72,13 @@ class MealPlan(Base):
             "idx_meal_plans_template", "user_id", "is_template",
             postgresql_where=(is_template == True),  # noqa: E712
         ),
+        # 部分唯一索引: 每个用户最多一个默认计划(Quick Log)。
+        # 并发首请求「先查后建」会建出两条, 由 DB 兜底(D-P8 / 技术债 #19)。
+        Index(
+            "uq_meal_plans_user_default", "user_id",
+            unique=True,
+            postgresql_where=(plan_type == "default"),
+        ),
     )
 
 
