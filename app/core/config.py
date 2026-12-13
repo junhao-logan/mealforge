@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -50,6 +51,21 @@ class Settings(BaseSettings):
     # (2.5-flash 已对新用户下线 -> 404; 教训: 模型会下线, 串号必须可配置)
     gemini_model: str = "gemini-3.1-flash-lite"
     ai_max_tokens: int = 2048   # 单次生成输出上限(一个菜谱够用)
+
+    @model_validator(mode="after")
+    def _require_azp_allowlist_in_production(self) -> "Settings":
+        """生产环境 azp 白名单不能为空(fail-closed, DEP13 / BACKLOG F3)。
+
+        白名单为空时 auth 会跳过 azp 校验(本地裸 token 调试用)。生产上漏配或误删
+        会让这项检查悄悄失效, 所以直接拒绝加载配置: release_command(alembic)和应用
+        启动都会失败 → Fly 中止部署, 旧版本继续跑, 问题在部署时就暴露。
+        """
+        if self.app_env == "production" and not self.clerk_authorized_parties:
+            raise ValueError(
+                "CLERK_AUTHORIZED_PARTIES_RAW must be set when APP_ENV=production "
+                "(Clerk azp allowlist; see fly.toml [env])"
+            )
+        return self
 
 @lru_cache
 def get_settings() -> Settings:

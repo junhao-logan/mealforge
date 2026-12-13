@@ -954,3 +954,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/core/config.py` / `.env.example`：新增可选 `DATABASE_URL_DIRECT`
 - `app/ops/check_hardening.py`：多打印一行迁移地址类型
 - 测试 248 → 254；技术债 #20 ✅；决策 DEP12
+
+## 2026-12-13 — F3：生产 azp 校验 fail-closed
+
+- `app/core/config.py`：`APP_ENV=production` 且 `CLERK_AUTHORIZED_PARTIES_RAW` 为空时配置加载失败
+- `tests/test_settings_azp.py`：+7；测试 254 → 261
+- 决策 DEP13；BACKLOG F2 / F3 / F4 全部完成

@@ -44,7 +44,7 @@ async def get_current_user(
             status.HTTP_401_UNAUTHORIZED, "auth.invalid_token", "Invalid or expired token"
         ) from exc
 
-    # azp 校验：留空则跳过（dev 裸 token 测试用）
+    # azp 校验：留空则跳过（dev 裸 token 测试用）；生产环境留空时配置加载即失败（DEP13）
     if settings.clerk_authorized_parties:
         if claims.get("azp") not in settings.clerk_authorized_parties:
             raise AppError(

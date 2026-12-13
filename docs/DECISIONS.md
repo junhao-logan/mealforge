@@ -1094,6 +1094,14 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
 - **风险兜底**：直连失败 → `release_command` 失败 → Fly 中止部署，旧版本继续跑（DEP6），不会出现半迁移状态。
 - **验证**：线上只读诊断新增「migration url」一行，显示推导后的主机类型。
 
+### DEP13 — 生产环境 azp 白名单为空时拒绝启动（fail-closed）✅ 2026-12-13（BACKLOG F3）
+
+- **问题**：auth「`CLERK_AUTHORIZED_PARTIES_RAW` 留空则跳过 azp」是给本地裸 token 调试的。生产上一旦漏配 / 误删，azp 校验悄悄失效，没有任何报错（2026-12-13 诊断前线上确实一直是空的）。
+- **决定**：`Settings` 加 `model_validator`：`APP_ENV=production` 且白名单为空 → 配置加载直接报错。白名单本身放 `fly.toml` `[env]`（公开域名，进 git）。
+- **为什么在配置加载时而不是请求时**：`release_command`（alembic）也会加载配置，所以漏配会让部署在迁移这一步就失败，Fly 中止部署、旧版本继续跑；请求时才拒绝的话，部署「成功」但所有人登录失败。
+- **顺序**：先上线白名单（PR #13）并确认登录正常，再上本条，否则线上会直接起不来。
+- **非生产**：`local` / `prod-test` / CI 保持「留空跳过」。
+
 ## Week 11 部署收尾（2026-08-23）
 
 **全部完成**：后端 Fly（https://mealforge.fly.dev）+ 前端 Cloudflare Pages
