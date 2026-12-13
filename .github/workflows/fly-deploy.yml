@@ -1,9 +1,18 @@
-name: Deploy
+name: CI / Deploy
 
-# 只在 push 到 main 时触发(PR 不部署, 只有合进 main 才上线)
+# push 到 main: 跑门禁 + 部署; PR(目标 main): 只跑门禁(test + frontend), 不部署。
+# 门禁和部署放在同一个文件里, 因为 needs 不能跨 workflow 文件 —— 拆开就保证不了「门禁先过再部署」
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
+
+# 同一个 PR 连续 push 时取消旧的那次运行(省 Actions 分钟数);
+# main 上每次 push 用自己的 run_id 当 group, 互不取消 —— 部署的并发由 deploy job 自己的 concurrency 管
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 jobs:
   # ---- Job 1: 测试门禁 ----
@@ -64,11 +73,19 @@ jobs:
       - name: Lint
         run: npm run lint
       - name: Build
+        # 没有 Clerk key 时 main.jsx 直接 throw, 打包器把整个 App 摇树掉(348 kB), 页面代码等于没被编译检查。
+        # 这里给占位值让页面真正参与构建(约 604 kB)。都不是秘密: 只在 CI 构建用, 产物不部署;
+        # 线上构建由 Cloudflare Pages 用它自己配置的真实变量
+        env:
+          VITE_CLERK_PUBLISHABLE_KEY: pk_test_Y2kucGxhY2Vob2xkZXIudGVzdCQ
+          VITE_API_URL: https://api.ci.placeholder.test
         run: npm run build
 
   # ---- Job 2: 部署(仅当 test 与 frontend 都通过) ----
   deploy:
     needs: [test, frontend]   # 关键: 任一门禁红了这里不跑
+    # PR 上只跑门禁, 不部署
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency:         # 防止两次 push 同时部署互相踩踏
       group: deploy-production

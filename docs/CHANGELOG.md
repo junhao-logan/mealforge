@@ -888,3 +888,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - CI 的前端 build 没有 `VITE_CLERK_PUBLISHABLE_KEY`，`main.jsx` 直接 throw，整个应用被 tree-shake 掉（产物只有 348 kB）→ 页面代码其实没被编译检查；带假 key 构建才是真实产物（604 kB / gzip 182 kB）
 
 **下一步**：第 3 批性能与简历数据（pg_trgm 搜索 + 技术债 #21、缓存失效第二版、p50/p95、前端按路由拆包）
+
+## 2026-12-13 — 文档小修 + PR 门禁
+
+- 纯文档 PR（#4）：DEP10 指向技术债 #18、#5 标完成、#17 改「待做」、DECISIONS 目录补 I18N 并统一 D-AI、CHANGELOG 重复的 Chat 13/14 重新编号
+- PR 也跑 CI 门禁（test + frontend），只有 push 到 main 才部署；CI 前端构建带占位 Clerk key，页面代码真正参与编译（DEP11）

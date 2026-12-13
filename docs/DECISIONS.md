@@ -996,6 +996,16 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
 - **ruff 豁免**：`alembic/versions/*` 豁免 E501 / I001 / F401 —— 已上线执行的迁移是历史记录，不为格式改它们（改了不会重跑，只制造 diff）
 - **eslint**：`set-state-in-effect` 降为 warn（见技术债 #18）；`src/components/ui/**` 关闭 `only-export-components`（shadcn 官方写法同时导出 variants）
 
+### DEP11 — PR 也跑门禁；CI 前端构建带占位 Clerk key ✅ 2026-12-13
+
+- **问题**：workflow 只在 push 到 main 时触发，PR 合并前没有任何自动检查（第 2 批 3 个 PR 全靠云端手动跑）；
+  且 CI 前端构建缺 `VITE_CLERK_PUBLISHABLE_KEY`，`main.jsx` 直接 throw，整个应用被 tree-shake 掉（348 kB），页面代码没被真正编译
+- **做法**：同一个 `fly-deploy.yml` 加 `pull_request`（目标 main）触发；`deploy` 加 `if: push 到 main`，PR 上只跑 test + frontend；
+  workflow 级 `concurrency` 按 PR 号分组、取消旧运行（main 上按 run_id 分组互不取消，部署并发仍由 deploy job 管）；
+  前端 build 步骤给占位 `pk_test_` key 和占位 API 地址（非秘密，产物不部署），真实产物约 604 kB
+- **备选（否决）**：拆成 `ci.yml` + `deploy.yml` —— `needs` 不能跨文件，部署就不再保证「门禁先过」（`workflow_run` 能串但更绕）
+- **待 Logan 设置**：分支保护里把 `test`、`frontend` 设为合并前必须通过
+
 ## Week 11 部署收尾（2026-08-23）
 
 **全部完成**：后端 Fly（https://mealforge.fly.dev）+ 前端 Cloudflare Pages
