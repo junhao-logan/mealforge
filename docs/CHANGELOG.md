@@ -968,3 +968,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - AI 单菜谱的做法名「AI 生成」→「AI」
 - 前端 `GenerateRecipeDialog` 传界面语言
 - `tests/ai/test_generation_language.py`：+6；测试 261 → 267；决策 D-AI7
+
+## 2026-12-13 — F10：AI 新建食材带中英名
+
+- `save_meal_plan` 工具新食材行加 `names: {en, zh}`；提示词要求新建食材时给两种名字
+- `MealPlanDraft` 返回 `language`，`MealPlanCommitRequest` 接收 `language`；`NewRecipeIngredient.names` 清洗不合规项
+- `app/ai/services.py`：新增 `new_ingredient_names()`；`_dedupe_or_create_ingredient` 写 `name_i18n`，所有名字参与去重；`persist_new_recipe` 接收语言
+- 前端 `MealPlansPage`：草稿保存 `language`，确认时带回
+- `tests/ai/test_new_ingredient_language.py`：+9；测试 267 → 276；决策 D-AI8；技术债 #23 ✅
