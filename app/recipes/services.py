@@ -38,7 +38,8 @@ def resolve_quantity(
         422, "ingredient.unit_not_allowed",
         f"Ingredient '{ingredient.name}' only supports units {ingredient.allowed_units}, "
         f"got '{input_unit}'",
-        name=ingredient.name, unit=input_unit, allowed=list(ingredient.allowed_units),
+        name=ingredient.name, name_i18n=ingredient.name_i18n or {},
+        unit=input_unit, allowed=list(ingredient.allowed_units),
     )
 
 
@@ -52,7 +53,7 @@ def _within_limit(ingredient: Ingredient, quantity: Decimal) -> Decimal:
         raise AppError(
             422, "ingredient.quantity_too_large",
             f"Quantity too large for ingredient '{ingredient.name}'",
-            name=ingredient.name,
+            name=ingredient.name, name_i18n=ingredient.name_i18n or {},
         )
     return quantity
 
@@ -129,7 +130,7 @@ async def recommend_recipes(
         select(
             Recipe.id, Recipe.name,
             RecipeVariant.id, RecipeVariant.name,
-            RecipeIngredient.ingredient_id, Ingredient.name,
+            RecipeIngredient.ingredient_id, Ingredient.name, Ingredient.name_i18n,
             RecipeIngredient.quantity_grams,
         )
         .join(RecipeVariant, RecipeVariant.recipe_id == Recipe.id)
@@ -141,7 +142,7 @@ async def recommend_recipes(
 
     # 3. 内存聚合: 按 variant 归组, 每样配料判三态
     variants: dict[int, dict] = {}
-    for r_id, r_name, v_id, v_name, ing_id, ing_name, need_grams in rows:
+    for r_id, r_name, v_id, v_name, ing_id, ing_name, ing_i18n, need_grams in rows:
         v = variants.setdefault(v_id, {
             "recipe_id": r_id, "recipe_name": r_name,
             "variant_id": v_id, "variant_name": v_name,
@@ -155,7 +156,7 @@ async def recommend_recipes(
         else:
             status = "have"                          # 够(或配方未标克数)
         v["ingredients"].append({
-            "id": ing_id, "name": ing_name, "status": status,
+            "id": ing_id, "name": ing_name, "name_i18n": ing_i18n or {}, "status": status,
         })
 
     # 4. 过滤 + 排序: 缺料数(partial+missing) <= max_missing 才留
@@ -167,7 +168,7 @@ async def recommend_recipes(
             v["missing_count"] = len(short)
             # 向后兼容: missing_ingredients 保留(只含完全没有的)
             v["missing_ingredients"] = [
-                {"id": i["id"], "name": i["name"]} for i in missing
+                {"id": i["id"], "name": i["name"], "name_i18n": i["name_i18n"]} for i in missing
             ]
             result.append(v)
     result.sort(key=lambda x: (x["missing_count"], x["recipe_id"], x["variant_id"]))

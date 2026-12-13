@@ -280,6 +280,7 @@ async def describe_losses(db: AsyncSession, losses: list[dict]) -> list[dict]:
         {
             **x,
             "name": briefs.get(x["ingredient_id"], {}).get("name"),
+            "name_i18n": briefs.get(x["ingredient_id"], {}).get("name_i18n", {}),
             "unit": briefs.get(x["ingredient_id"], {}).get("unit", "g"),
         }
         for x in losses

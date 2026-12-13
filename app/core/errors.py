@@ -25,8 +25,8 @@ ERROR_CODES: dict[str, str] = {
     "validation.date_range_too_large": "日期范围超过上限; params: max_days",
     # ---- 食材 ----
     "ingredient.not_found": "食材不存在或不可见; params: id",
-    "ingredient.unit_not_allowed": "该食材不支持此单位; params: name, unit, allowed",
-    "ingredient.quantity_too_large": "换算后数量超过上限; params: name",
+    "ingredient.unit_not_allowed": "该食材不支持此单位; params: name, name_i18n, unit, allowed",
+    "ingredient.quantity_too_large": "换算后数量超过上限; params: name, name_i18n",
     # ---- 菜谱 ----
     "recipe.not_found": "菜谱不存在或不可见; params: id",
     "recipe_variant.not_found": "菜谱做法不存在或不可见; params: id",

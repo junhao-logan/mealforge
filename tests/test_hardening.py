@@ -139,6 +139,7 @@ async def test_nutrition_rejects_unknown_activity(api_client):
 def test_resolve_quantity_rejects_overflow():
     class _Ing:
         name = "chicken"
+        name_i18n: dict = {}
         nutrition_basis_unit = "g"
         default_unit = "piece"
         grams_per_unit = Decimal("120")

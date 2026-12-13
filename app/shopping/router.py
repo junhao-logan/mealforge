@@ -43,6 +43,7 @@ async def _read_items(db: AsyncSession, items) -> list[dict]:
         d = ShoppingListItemRead.model_validate(it).model_dump()
         info = briefs.get(it.ingredient_id, {})
         d["ingredient_name"] = info.get("name")
+        d["ingredient_name_i18n"] = info.get("name_i18n", {})
         d["unit"] = info.get("unit", "g")
         out.append(d)
     return out

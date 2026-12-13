@@ -32,10 +32,13 @@ async def make_user(db, clerk="u_main") -> User:
     return u
 
 
-async def make_ingredient(db, name, visibility="global", created_by=None) -> Ingredient:
+async def make_ingredient(
+    db, name, visibility="global", created_by=None, name_i18n=None
+) -> Ingredient:
     ing = Ingredient(
         name=name, name_normalized=name,
         visibility=visibility, created_by_user_id=created_by,
+        name_i18n=name_i18n or {},
     )
     db.add(ing)
     await db.flush()
