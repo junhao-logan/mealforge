@@ -1,15 +1,20 @@
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Query, Response
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.ingredients.access import (
+    FUZZY_THRESHOLD,
+    fuzzy_eligible,
     localized_sort_key,
-    name_prefix_match,
+    name_contains,
+    name_match_rank,
+    name_similar,
     normalize_name,
+    similarity_distance,
     visible_to,
 )
 from app.ingredients.models import Ingredient
@@ -21,12 +26,13 @@ router = APIRouter(prefix="/ingredients", tags=["ingredients"])
 
 @router.get("", response_model=list[IngredientRead])
 async def list_ingredients(
+    response: Response,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     # 分页: offset/limit 风格。limit 设上限 100 防止一次拉爆
     skip: int = Query(0, ge=0),
     limit: int = Query(20, ge=1, le=100),
-    # name 过滤: 可选,前缀匹配
+    # name 过滤: 可选, 规范名或任一译名包含该词(D-P6); 一条都没有时英文词走拼写容错
     name: str | None = Query(None, min_length=1),
     # 排序: 'recent'(最近添加, id 倒序) / 'name'(字母 A-Z); 其他/缺省 = id 升序(旧行为)
     sort: str | None = Query(None),
@@ -42,9 +48,10 @@ async def list_ingredients(
         # 全部食物: 可见性过滤(I11) —— global 的 + 自己建的私有
         stmt = select(Ingredient).where(visible_to(user.id))
 
+    base = stmt
     if name:
-        # 规范名或任一译名前缀匹配(I18N-3); 查询词 normalize 并转义 LIKE 通配符
-        stmt = stmt.where(name_prefix_match(name))
+        # 包含匹配(D-P6), 走 search_text 的 trigram 索引; 完全相同 > 开头 > 包含, 再按所选排序
+        stmt = stmt.where(name_contains(name)).order_by(name_match_rank(name))
 
     # 排序(补 id 兜底保证全序稳定分页)
     if sort == "recent":
@@ -54,10 +61,22 @@ async def list_ingredients(
         stmt = stmt.order_by(localized_sort_key(lang).asc(), Ingredient.id.asc())
     else:
         stmt = stmt.order_by(Ingredient.id)                 # 缺省: id 升序(旧行为)
-    stmt = stmt.offset(skip).limit(limit)
+    rows = list((await db.execute(stmt.offset(skip).limit(limit))).scalars().all())
 
-    result = await db.execute(stmt)
-    return list(result.scalars().all())
+    if name and not rows and skip == 0 and fuzzy_eligible(name):
+        # 拼写容错兜底(D-P6): 一条都没搜到才启用, 按相似度排; 响应头告诉前端「这是相近结果」
+        await db.execute(select(func.set_config(
+            "pg_trgm.word_similarity_threshold", str(FUZZY_THRESHOLD), True   # 仅本事务
+        )))
+        fuzzy = (
+            base.where(name_similar(name))
+            .order_by(similarity_distance(name), Ingredient.id)
+            .limit(limit)
+        )
+        rows = list((await db.execute(fuzzy)).scalars().all())
+        if rows:
+            response.headers["X-Search-Mode"] = "fuzzy"
+    return rows
 
 
 @router.post("", response_model=IngredientRead, status_code=201)

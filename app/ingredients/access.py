@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import case, exists, func, literal, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
@@ -32,18 +32,46 @@ def translated_name_equals(norm: str):
     return exists(select(1).select_from(names).where(func.lower(func.btrim(names.c.value)) == norm))
 
 
-def name_prefix_match(term: str):
-    """搜索条件: 规范名或任一译名前缀匹配(中文界面搜「鸡胸」也能找到英文规范名的种子)。
+# ── 搜索(D-P6): search_text 生成列 + pg_trgm GIN 索引 ──
 
-    规范名分支走 name_normalized 索引; 译名分支是 EXISTS(jsonb_each_text) 逐行展开,
-    走不了索引(技术债 #21, 第 3 批 pg_trgm 时解决)。
-    """
-    pattern = escape_like(normalize_name(term)) + "%"
-    names = func.jsonb_each_text(Ingredient.name_i18n).table_valued("key", "value")
-    in_translations = exists(
-        select(1).select_from(names).where(func.lower(names.c.value).like(pattern, escape="\\"))
+FUZZY_MIN_LEN = 4            # 容错只对 ≥4 个字符的纯 ASCII 词(英文); 短词 / 中文的相似度没意义
+FUZZY_THRESHOLD = 0.5        # word_similarity 下限: 「chiken」对「chicken」正好 0.5
+
+
+def name_contains(term: str):
+    """搜索条件: 规范名或任一译名**包含**查询词(大小写、多余空白不敏感)。
+    走 idx_ingredients_search_trgm; 以前的前缀匹配 + EXISTS(jsonb_each_text) 是整表扫描(#21)。"""
+    pattern = "%" + escape_like(normalize_name(term)) + "%"
+    return Ingredient.search_text.like(pattern, escape="\\")
+
+
+def name_match_rank(term: str):
+    """排序用(越小越靠前): 0 = 某个名字恰好等于查询词, 1 = 某个名字以它开头, 2 = 只是包含。
+    search_text 里各名字以换行分隔, 前后补换行后用 LIKE 判断。
+    搜 egg: egg → eggplant → holiday eggnog; 搜「蛋」:「蛋」→「蛋黄」→「鸡蛋」。"""
+    t = escape_like(normalize_name(term))
+    wrapped = literal("\n") + Ingredient.search_text + literal("\n")
+    return case(
+        (wrapped.like("%\n" + t + "\n%", escape="\\"), 0),
+        (wrapped.like("%\n" + t + "%", escape="\\"), 1),
+        else_=2,
     )
-    return or_(Ingredient.name_normalized.like(pattern, escape="\\"), in_translations)
+
+
+def fuzzy_eligible(term: str) -> bool:
+    norm = normalize_name(term)
+    return len(norm) >= FUZZY_MIN_LEN and norm.isascii()
+
+
+def name_similar(term: str):
+    """拼写容错条件: 查询词与 search_text 中某段的 word_similarity ≥ 阈值(阈值由调用方 SET LOCAL)。
+    `词 <% 列` 可走 trigram 索引。"""
+    return literal(normalize_name(term)).op("<%")(Ingredient.search_text)
+
+
+def similarity_distance(term: str):
+    """越像越小(1 - word_similarity), 容错结果按它排。"""
+    return literal(normalize_name(term)).op("<<->")(Ingredient.search_text)
 
 
 def localized_sort_key(lang: str | None):
