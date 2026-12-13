@@ -671,7 +671,7 @@
 | 15 | `VITE_API_URL` 缺失时静默退回 `http://127.0.0.1:8000`，生产构建应直接失败 | DEP4 | ⏳ 低（Step 6 已在 Cloudflare 配好该变量规避；代码层加固待后续迭代） |
 | 16 | ~~`frontend/` 无 `.env.example`（构建期变量无清单）~~ | DEP8 | ✅ 2026-08-14 |
 | 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ 待做（一行） |
-| 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
+| 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ✅ 2026-12-13 换成 React Query 取数，12 处清零，规则恢复为 error（D-F9；原误编为 #13，第 2 批更正） |
 | 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
 | 21 | ~~食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）~~ | I18N-3 | ✅ 2026-12-13（D-P6：生成列 + pg_trgm，最坏 p95 195 → 17 ms） |
@@ -774,6 +774,24 @@
 - **为什么 `shared` 只放这几个**：试过把整个 `src/lib` / `src/hooks` 放进去，登录页从 439 kB 涨到 512 kB（把只有页面才用的代码也拉进了首屏）。
 - **效果**（`frontend/scripts/bundle-report.mjs`，按构建清单算首屏 JS）：登录页 605 → 439 kB（gzip 180 → 139，−23%）；首页 605 → 519 kB（gzip 180 → 167）；部署后只改一个页面时，回访用户重新下载 605 → 30 kB（gzip 180 → 9，−95%）。剩下的大头是 React（229 kB）和 Clerk（91 kB），所有页面都离不开。
 - **备选（否决）**：不拆 vendor（缓存收益没有）；把所有 node_modules 打成一个 vendor（UI 组件库 / dialog 会进首屏）；按语言懒加载翻译文件（两份合计 35 kB，gzip 后约 10 kB，不值得多一次请求和闪烁）。
+
+
+### D-F9 — 客户端数据缓存：React Query + 写后全部失效 ✅ 2026-12-13
+
+- **问题**：每个页面一进入就在 `useEffect` 里重新请求后端，数据只存在组件 state 里，离开就丢。在 iPad 上切页面每次都要先看一下「加载中」（Logan 发现）；这和 D-F8 的拆包无关，页面代码早已预取。
+- **决定**（Logan 2026-12-13 确认）：
+  1. 读数据全部改用 `@tanstack/react-query` v5：通用 GET 走 `useApiQuery(path, params)`，缓存 key = `[path, params]`（同接口同参数的不同页面共用一份，比如首页和库存页都用 `/inventory`）；食材搜索走 `useIngredientSearch`（要读 `X-Search-Mode` 响应头）。
+  2. `staleTime` 30 秒、`gcTime` 默认 5 分钟、切回标签页时刷新；4xx 不重试，网络错误 / 5xx 重试一次。
+  3. 显示规则：只有「还没有任何数据」时显示加载中；有缓存时后台刷新失败继续显示缓存，不切到错误页。餐计划切换周 / 天用 `keepPreviousData`，和以前一样不闪。
+  4. **写后失效（方案 A）**：`useApi().call` 里，任何非 GET 请求结束后（成功或失败，失败可能已部分写入）`invalidateQueries()` 全部失效，并等当前页面的数据重拉完再返回，弹窗关掉时页面已经是新数据。
+  5. 换账号 / 退出登录时 `queryClient.clear()`，同一台设备换人登录不会先闪出上一个人的数据。
+  6. 4 个弹窗（编辑库存、添加餐次、加入购物清单）原来在 effect 里重置表单：表单拆成弹窗内容里的子组件，每次打开重新挂载（Base UI 的 Dialog 关闭后卸载内容），初始值直接从 props 算。
+  7. eslint 的 `set-state-in-effect` 从 warn 恢复为 error（12 处清零，技术债 #18 ✅）。
+- **为什么写后全部失效，而不是精确失效（方案 B）**：MealForge 的数据耦合很重，完成一餐会同时改库存、今日营养、采购缺口、餐次列表；B 要维护一张「写操作 → 影响哪些 key」的表，漏一个就显示错的数据，且以后每加一个写操作都要记得更新。A 多出来的请求只发生在「下次进入其他页面」时，而且在后台；当前页面的重拉和以前的 `reload()` 一样多。真出现性能问题再细化成 B。
+- **为什么失效放在 `call` 里，而不是每个页面自己调**：写操作分散在十几个页面和弹窗里，集中在一处就不会漏。页面原来的 `reload` / `refreshKey` 全部删掉；`onAdded` / `onSaved` 等回调保留为可选（给以后要在写后做别的事的地方用）。
+- **代价**：首屏 JS +34 kB（gzip +10 kB，约 +7%），见 `docs/BENCHMARKS.md`。
+- **备选（否决）**：自己写一个 Map 缓存（要自己处理去重、过期、窗口聚焦、竞态，等于重写一个简化版 React Query）；SWR（体积小一些，但失效 / 占位数据 / 缓存共享的 API 不如 React Query 完整，生态和面试认知度也较低）；React 19 的 `use()` + Suspense（没有内置缓存和失效，还要配一层缓存库）。
+- **没做**：乐观更新（写操作要等后端算库存扣减、营养，前端猜不准）；devtools（多一个依赖，单人项目用不上）。
 
 ---
 
@@ -1045,7 +1063,7 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
   （迁移能从零跑到 head，且模型与迁移无漂移）→ 测试。迁移步骤与测试共用同一个 CI 库：测试会 drop_all 重建，互不影响（本地按同顺序验证过）
 - **前端 job 新增**：`npm ci` → `npm run lint` → `npm run build`；`deploy` 改为 `needs: [test, frontend]`
 - **ruff 豁免**：`alembic/versions/*` 豁免 E501 / I001 / F401 —— 已上线执行的迁移是历史记录，不为格式改它们（改了不会重跑，只制造 diff）
-- **eslint**：`set-state-in-effect` 降为 warn（见技术债 #18）；`src/components/ui/**` 关闭 `only-export-components`（shadcn 官方写法同时导出 variants）
+- **eslint**：`set-state-in-effect` 降为 warn（见技术债 #18；2026-12-13 D-F9 后恢复为 error）；`src/components/ui/**` 关闭 `only-export-components`（shadcn 官方写法同时导出 variants）
 
 ### DEP11 — PR 也跑门禁；CI 前端构建带占位 Clerk key ✅ 2026-12-13
 

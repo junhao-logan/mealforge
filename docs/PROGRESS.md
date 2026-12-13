@@ -22,6 +22,7 @@
 - **第 2 批（i18n 收尾）完成**：后端错误全部改错误码、前端按界面语言翻译；内置食材中英双语（JSONB，可扩展任意语言），搜索 / 排序 / AI 都认译名。
 - **后端测试**：245 passed（覆盖率 83%）。
 - **第 3 批（性能与简历数据）进行中**：① 测速脚本 + 基线 ✅（`docs/BENCHMARKS.md`）、② pg_trgm 搜索 ✅（包含匹配 + 拼写容错，最坏 p95 195 → 17 ms）、③ GC 尾延迟 ✅（`gc.freeze()`，p95 79 → 22 ms；原定的缓存失效第二版暂无触发点，只记设计，见技术债 #13）、④ 前端拆包 ✅（登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB）—— **第 3 批完成**
+- **前端数据缓存完成**（D-F9）：React Query，回到看过的页面直接显示缓存、后台刷新，不再每次闪「加载中」；前端 lint 0 警告。
 - **下一步**：待定（见 `BACKLOG.md`）。
 
 ---
@@ -158,6 +159,13 @@
 - **数据**（`frontend/scripts/bundle-report.mjs`）：登录页首屏 JS 605 → 439 kB（gzip 180 → 139）；首页 605 → 519 kB；只改一个页面再部署，回访用户重新下载 605 → 30 kB（−95%）。
 - **踩坑**：只分 react / clerk 时页面仍从入口 chunk import 共用代码，改一个页面全部页面 hash 跟着变（215 kB）→ 把 i18n 实例、图标、`cn` 挪进稳定 chunk 后只变 2 个文件；把整个 `src/lib` 放进去则登录页涨到 512 kB，所以只挪真正共用的。
 - **简历素材**：「按路由拆包 + 稳定 vendor chunk：登录页 JS −23%；解决 chunk hash 级联失效，每次部署回访用户的重新下载量从 605 kB 降到 30 kB（−95%）」。
+
+### 18. 前端数据缓存：React Query（决策，见 DECISIONS D-F9）
+- **起因**：Logan 在 iPad 上发现切页面总会短暂显示「加载中」——每个页面一进入就重新请求后端，没有客户端缓存。
+- **实现**：新增 `lib/queryClient.js`（staleTime 30 秒）、`hooks/useApiQuery.js`（`useApiQuery` / `useIngredientSearch`）；8 个页面区块 + 添加餐次弹窗 + 两处食材搜索改用 useQuery；`useApi().call` 里任何写请求后全部失效；换账号时清空缓存。4 个弹窗的表单改为每次打开重新挂载。
+- **数据**：回到看过的页面，挡住显示的请求 1–3 个 → 0 个；代价是首屏 JS +34 kB（gzip +10 kB）。
+- **技术债 #18 ✅**：`set-state-in-effect` 12 处 → 0，规则恢复为 error。
+- **简历素材**：「引入 React Query 做 stale-while-revalidate 缓存，回访页面的阻塞请求从 1–3 个降到 0；写操作统一失效，避免数据耦合下的脏缓存；顺带清掉 12 处 React Compiler lint 警告」。
 
 ### 协作 / 环境踩坑
 - **交付方式**：完整文件打 zip。只改前端的从 `frontend/` 解压（`cp /mnt/c/Users/*/Downloads/xxx.zip ~/projects/mealforge/frontend/`）；前后端都改的从仓库根解压（`~/projects/mealforge/`）。

@@ -17,12 +17,8 @@ export default defineConfig([
       globals: globals.browser,
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
-    rules: {
-      // 页面在 useEffect 里调 reload() 拉数据(setState 在 await 之后)是 React 18 的常规写法;
-      // 这条 React Compiler 规则对它一律报错。彻底消除需要换成 React Query / Suspense 取数,
-      // 属于单独的重构, 先降为 warn 保留提示, 不阻塞 CI。
-      'react-hooks/set-state-in-effect': 'warn',
-    },
+    // react-hooks/set-state-in-effect 恢复默认级别(error): 取数已换成 React Query(D-F9), 12 处清零,
+    // 以后再在 effect 里同步 setState 直接让 CI 失败(原降为 warn, 技术债 #18 ✅)
   },
   {
     // shadcn/ui 组件按官方写法同时导出组件和 variants(如 buttonVariants), 不改源码结构

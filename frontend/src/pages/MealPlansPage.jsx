@@ -2,7 +2,8 @@
 // AI 草稿(B4.2): 生成后以"闪烁绿虚线"卡片直接铺进视图, 可改份数/删除, 确认才入库;
 // 草稿只在本页 state, 切到别的页面组件卸载 → 自动抹掉。
 import { ChevronLeft, ChevronRight, Trash2 } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
+import { keepPreviousData } from '@tanstack/react-query'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { AddEntryDialog } from '@/components/mealplan/AddEntryDialog'
@@ -10,6 +11,7 @@ import { GenerateMealPlanDialog } from '@/components/mealplan/GenerateMealPlanDi
 import { MealEntryCard } from '@/components/mealplan/MealEntryCard'
 import { DeletePlanButton, PlanBar } from '@/components/mealplan/PlanBar'
 import { useApi } from '@/hooks/useApi'
+import { useApiQuery } from '@/hooks/useApiQuery'
 import { useEntryDelete } from '@/hooks/useEntryDelete'
 import { api } from '@/lib/api'
 import { reportRestockLosses } from '@/lib/restock'
@@ -22,6 +24,8 @@ import {
 // 'YYYY-MM-DD' → 本地日期(与库存页共用 inventoryView.parseDate)
 const parseISO = parseDate
 
+const EMPTY = []
+
 export function MealPlansPage() {
     const { t } = useTranslation()
     const { call } = useApi()
@@ -29,13 +33,9 @@ export function MealPlansPage() {
     const [orientation, setOrientation] = useState('vertical')  // 周视图: 'vertical' | 'horizontal'
     const [anchor, setAnchor] = useState(() => weekStart(new Date()))
     const [dayAnchor, setDayAnchor] = useState(() => new Date())   // 天视图的当前天
-    const [entries, setEntries] = useState([])
-    const [plans, setPlans] = useState([])
     const [activePlanId, setActivePlanId] = useState(null)
     const [addDate, setAddDate] = useState(null)
     const [addMeal, setAddMeal] = useState(null)   // 天视图从某餐段点「添加」时预选该餐段
-    const [loading, setLoading] = useState(true)
-    const [error, setError] = useState(null)
 
     // AI 草稿(未确认): {start_date, targetPlanId, entries:[{_key,day_offset,meal_type,...}]}
     const [draft, setDraft] = useState(null)
@@ -45,29 +45,19 @@ export function MealPlansPage() {
     const isWeek = granularity === 'week'
     const days = weekDays(anchor)
     // 范围字符串直接从 anchor 算, 不从 days 数组取: days 会传给子组件, React Compiler 视其为
-    // 「之后可能被修改」, 导致 reload 的 useCallback 无法保留(整个组件跳过编译优化)
+    // 「之后可能被修改」; 用字符串做查询参数, 缓存 key 稳定
     const rangeStart = toISO(isWeek ? weekStart(anchor) : dayAnchor)
     const rangeEnd = toISO(isWeek ? addDays(weekStart(anchor), 6) : dayAnchor)
 
-    const reload = useCallback(async () => {
-        try {
-            setError(null)
-            const [data, planList] = await Promise.all([
-                call(api.get, '/meal-plans/entries', {
-                    params: { start: rangeStart, end: rangeEnd },
-                }),
-                call(api.get, '/meal-plans', { params: { limit: 100 } }),   // 默认只取 20 个
-            ])
-            setEntries(data || [])
-            setPlans(planList || [])
-        } catch (e) {
-            setError(e.message || t('common.loadFailed'))
-        } finally {
-            setLoading(false)
-        }
-    }, [call, rangeStart, rangeEnd, t])
-
-    useEffect(() => { reload() }, [reload])
+    // 各自缓存(D-F9)。切换周 / 天时保留上一屏的餐次直到新数据到(keepPreviousData), 和以前一样不闪「加载中」
+    const entriesQ = useApiQuery(
+        '/meal-plans/entries', { start: rangeStart, end: rangeEnd }, { placeholderData: keepPreviousData },
+    )
+    const plansQ = useApiQuery('/meal-plans', { limit: 100 })   // 默认只取 20 个
+    const entries = entriesQ.data || EMPTY
+    const plans = plansQ.data || EMPTY
+    const loading = entriesQ.isPending || plansQ.isPending
+    const error = [entriesQ, plansQ].find((q) => q.error && !q.data)?.error
 
     const visibleEntries = activePlanId === null
         ? entries
@@ -111,7 +101,6 @@ export function MealPlansPage() {
             if (draft.targetPlanId) body.target_plan_id = Number(draft.targetPlanId)
             await call(api.post, '/meal-plans/generate/commit', { body })
             setDraft(null)
-            await reload()
         } catch (e) {
             alert(e.message || t('mealPlans.errCommit'))
         } finally {
@@ -138,7 +127,6 @@ export function MealPlansPage() {
             if (res?.shortfalls?.length > 0) {
                 alert(t('mealPlans.shortStock', { count: res.shortfalls.length }))
             }
-            await reload()
         } catch (e) {
             alert(e.message || t('meal.completeFailed'))
         }
@@ -148,14 +136,13 @@ export function MealPlansPage() {
         try {
             const res = await call(api.patch, `/meal-plans/${entry.plan_id}/entries/${entry.id}/uncomplete`)
             reportRestockLosses(res, t)
-            await reload()
         } catch (e) {
             alert(e.message || t('meal.uncompleteFailed'))
         }
     }
 
     // A5: 已完成的餐次删除时问要不要退回库存(见 useEntryDelete)
-    const { requestDelete, dialog: deleteDialog } = useEntryDelete(reload)
+    const { requestDelete, dialog: deleteDialog } = useEntryDelete()
     function handleDelete(entry) {
         requestDelete(entry, t('mealPlans.confirmDeleteEntry'))
     }
@@ -196,7 +183,6 @@ export function MealPlansPage() {
                 plans={plans}
                 activePlanId={activePlanId}
                 onSelect={setActivePlanId}
-                onChanged={reload}
             />
 
             {/* 日期导航 */}
@@ -228,14 +214,14 @@ export function MealPlansPage() {
                     <div className="ml-auto">
                         <DeletePlanButton
                             plan={plans.find((p) => p.id === activePlanId) || { id: activePlanId }}
-                            onDeleted={() => { setActivePlanId(null); reload() }}
+                            onDeleted={() => setActivePlanId(null)}
                         />
                     </div>
                 )}
             </div>
 
-            {loading && <State text={t('common.loading')} />}
-            {error && <State text={t('common.errorPrefix', { msg: error })} />}
+            {loading && !error && <State text={t('common.loading')} />}
+            {error && <State text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />}
             {!loading && !error && (
                 isWeek ? (
                     <WeekView
@@ -261,7 +247,6 @@ export function MealPlansPage() {
                 defaultPlanId={activePlanId}
                 defaultMealType={addMeal}
                 onClose={() => setAddDate(null)}
-                onAdded={reload}
             />
 
             {/* 草稿确认条(浮在底部) */}

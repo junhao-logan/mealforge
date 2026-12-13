@@ -1,5 +1,7 @@
 // src/App.jsx —— 路由表 + 登录保护(页面懒加载, 见 pages/lazyPages.js)
-import { SignedIn, SignedOut, SignInButton } from '@clerk/clerk-react'
+import { SignedIn, SignedOut, SignInButton, useAuth } from '@clerk/clerk-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Route, Routes } from 'react-router'
 
@@ -31,9 +33,23 @@ function LandingPage() {
   )
 }
 
+// 换账号 / 退出登录时清空数据缓存(D-F9): 同一台设备换人登录, 不能先闪出上一个人的数据
+function ClearCacheOnUserChange() {
+  const { isLoaded, userId } = useAuth()
+  const queryClient = useQueryClient()
+  const lastUserId = useRef(undefined)
+  useEffect(() => {
+    if (!isLoaded) return
+    if (lastUserId.current !== undefined && lastUserId.current !== userId) queryClient.clear()
+    lastUserId.current = userId
+  }, [isLoaded, userId, queryClient])
+  return null
+}
+
 function App() {
   return (
     <>
+      <ClearCacheOnUserChange />
       <SignedIn>
         <Routes>
           <Route element={<AppLayout />}>

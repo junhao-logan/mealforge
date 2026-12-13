@@ -1,4 +1,5 @@
 import { ClerkProvider } from '@clerk/clerk-react'
+import { QueryClientProvider } from '@tanstack/react-query'
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router'
@@ -6,6 +7,7 @@ import { BrowserRouter } from 'react-router'
 import App from './App.jsx'
 import './i18n'
 import './index.css'
+import { queryClient } from './lib/queryClient'
 
 // 部署后旧标签页的保护(D-F8): Cloudflare Pages 只保留最新版本的文件, 旧页面再去拉
 // 旧文件名的页面 chunk 会 404 → 白屏。捕获 Vite 的加载失败, 刷新一次拿新版本;
@@ -28,9 +30,11 @@ if (!PUBLISHABLE_KEY) {
 createRoot(document.getElementById('root')).render(
   <StrictMode>
     <ClerkProvider publishableKey={PUBLISHABLE_KEY} afterSignOutUrl="/">
-      <BrowserRouter>
-        <App />
-      </BrowserRouter>
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <App />
+        </BrowserRouter>
+      </QueryClientProvider>
     </ClerkProvider>
   </StrictMode>,
 )

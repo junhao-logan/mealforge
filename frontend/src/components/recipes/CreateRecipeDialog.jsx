@@ -2,7 +2,7 @@
 // 手动创建菜谱(精简版): 菜名 + 做法说明 + 配料(≥1) → POST /recipes
 // 配料的食材从库里搜/或现场创建(A2 单位本位), 单位下拉用后端 allowed_units。
 import { Plus, Search, Trash2, X } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreateIngredientForm } from '@/components/ingredients/CreateIngredientForm'
@@ -10,8 +10,9 @@ import {
     Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
+import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
-import { api, searchIngredients } from '@/lib/api'
+import { api } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
@@ -256,32 +257,12 @@ function IngredientRow({ row, onPick, onField, onRemove }) {
 // 内联食材搜索(/ingredients?name= + 分组); 搜不到 → 交给父级切"创建食物"
 function InlineIngredientSearch({ onPick, onCreateNew }) {
     const { t } = useTranslation()
-    const { call } = useApi()
     const [query, setQuery] = useState('')
     const debounced = useDebounce(query, 300)
-    const [results, setResults] = useState([])
-    const [fuzzy, setFuzzy] = useState(false)   // D-P6: 结果是拼写容错的相近结果
-    const [loading, setLoading] = useState(false)
-
-    useEffect(() => {
-        let alive = true
-        async function search() {
-            if (!debounced) { setResults([]); setFuzzy(false); return }
-            setLoading(true)
-            try {
-                const { items, fuzzy: isFuzzy } = await searchIngredients(
-                    call, { name: debounced, limit: 50 },
-                )
-                if (alive) { setResults(items); setFuzzy(isFuzzy) }
-            } catch {
-                if (alive) { setResults([]); setFuzzy(false) }
-            } finally {
-                if (alive) setLoading(false)
-            }
-        }
-        search()
-        return () => { alive = false }
-    }, [debounced, call])
+    // fuzzy(D-P6): 结果是拼写容错的相近结果。没输入时不搜
+    const { results, fuzzy, loading } = useIngredientSearch(
+        { name: debounced, limit: 50 }, { enabled: Boolean(debounced) },
+    )
 
     // 相近结果(拼写容错)也算「没搜到原词」: 照样提供「创建 xxx」
     const noResult = !loading && (results.length === 0 || fuzzy) && debounced
