@@ -960,3 +960,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/core/config.py`：`APP_ENV=production` 且 `CLERK_AUTHORIZED_PARTIES_RAW` 为空时配置加载失败
 - `tests/test_settings_azp.py`：+7；测试 254 → 261
 - 决策 DEP13；BACKLOG F2 / F3 / F4 全部完成
+
+## 2026-12-13 — F11：AI 单菜谱生成跟随界面语言
+
+- `RecipeGenerateRequest` 新增可选 `language`；`generate_recipe` / `_inventory_catalog` 按语言给食材名
+- `app/ai/prompts.py`：新增 `LANGUAGE_NAMES` + `language_instruction()`，单菜谱与周计划共用（提示词写语言名而非代码）
+- AI 单菜谱的做法名「AI 生成」→「AI」
+- 前端 `GenerateRecipeDialog` 传界面语言
+- `tests/ai/test_generation_language.py`：+6；测试 261 → 267；决策 D-AI7
