@@ -114,7 +114,7 @@ async def generate_recipe_endpoint(
         return await generate_recipe(
             db, user,
             free_text=payload.free_text, cuisine=payload.cuisine,
-            goal=payload.goal, servings=payload.servings,
+            goal=payload.goal, servings=payload.servings, language=payload.language,
         )
     except EmptyInventoryError as e:
         raise AppError(

@@ -46,16 +46,22 @@ class RecipeValidationError(Exception):
         self.raw = raw
 
 
-async def _inventory_catalog(db: AsyncSession, user_id) -> list[dict]:
-    """grounding 数据: 用户库存里现有(>0)的去重食材, 只取 id/name/category。"""
+async def _inventory_catalog(
+    db: AsyncSession, user_id, language: str | None = None
+) -> list[dict]:
+    """grounding 数据: 用户库存里现有(>0)的去重食材, 只取 id/name/category。
+    名字按生成语言给(F11): 中文生成时 AI 看到中文名, 不会照抄英文规范名。"""
     stmt = (
-        select(Ingredient.id, Ingredient.name, Ingredient.category)
+        select(Ingredient.id, Ingredient.name, Ingredient.name_i18n, Ingredient.category)
         .join(InventoryItem, InventoryItem.ingredient_id == Ingredient.id)
         .where(InventoryItem.user_id == user_id, InventoryItem.quantity_grams > 0)
         .distinct()
     )
     rows = (await db.execute(stmt)).all()
-    return [{"id": r.id, "name": r.name, "category": r.category} for r in rows]
+    return [
+        {"id": r.id, "name": local_name(r.name, r.name_i18n, language), "category": r.category}
+        for r in rows
+    ]
 
 
 def _validate(tool_input: dict, catalog_ids: set[int]) -> list[dict]:
@@ -98,7 +104,8 @@ async def _persist_success(
         ai_generation_log_id=log.id,
     )
     variant = RecipeVariant(
-        name="AI 生成",
+        # 与周计划现编的做法同名「AI」: 中英界面都能看(原「AI 生成」在英文界面也显示中文)
+        name="AI",
         instructions=ti["instructions"],
         cooking_time_minutes=ti.get("cooking_time_minutes"),
         difficulty=ti.get("difficulty"),
@@ -244,20 +251,21 @@ async def generate_recipe(
     cuisine: str | None = None,
     goal: str | None = None,
     servings: int | None = None,
+    language: str | None = None,
 ) -> Recipe:
-    """从用户库存生成一个菜谱(第一版)。
+    """从用户库存生成一个菜谱(第一版)。language = 界面语言, 生成文字跟随它(F11)。
 
     扩展点: 未来"按要求从全库选""网络热门"只需替换 catalog 来源 / 放开校验,
     主流程(拼 prompt→调 AI→校验→落库→记日志)不变。
     """
-    catalog = await _inventory_catalog(db, user.id)
+    catalog = await _inventory_catalog(db, user.id, language)
     if not catalog:
         raise EmptyInventoryError("库存为空, 无法从库存生成菜谱")
 
     catalog_ids = {c["id"] for c in catalog}
     prompt = build_user_message(
         catalog, free_text=free_text, cuisine=cuisine,
-        goal=goal, servings=servings,
+        goal=goal, servings=servings, language=language,
     )
     model = get_settings().gemini_model
 
