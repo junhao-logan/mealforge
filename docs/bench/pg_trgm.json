@@ -1,0 +1,194 @@
+{
+  "meta": {
+    "label": "pg_trgm (D-P6)",
+    "measured_at": "2026-12-13T08:28:27+00:00",
+    "git_sha": "2f0f813 + PR 分支改动（D-P6）",
+    "ingredients": 100050,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "db_collation": "C.UTF-8",
+    "python": "3.12.3",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "warmup": 20,
+    "runs": 200
+  },
+  "results": [
+    {
+      "scenario": "食材搜索 · 英文常见词 chicken",
+      "path": "/ingredients?name=chicken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 9.4,
+      "p95_ms": 12.29,
+      "p99_ms": 15.17,
+      "mean_ms": 10.16,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 中文常见词 鸡胸",
+      "path": "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 14.6,
+      "p95_ms": 17.16,
+      "p99_ms": 18.51,
+      "mean_ms": 14.77,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 精确长词(少量命中)",
+      "path": "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 4.25,
+      "p95_ms": 4.4,
+      "p99_ms": 4.47,
+      "mean_ms": 4.27,
+      "items": 5
+    },
+    {
+      "scenario": "食材搜索 · 无结果 zzzz",
+      "path": "/ingredients?name=zzzz&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 3.43,
+      "p95_ms": 3.63,
+      "p99_ms": 3.73,
+      "mean_ms": 3.46,
+      "items": 0
+    },
+    {
+      "scenario": "食材浏览 · 按中文名排序",
+      "path": "/ingredients?limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 33.19,
+      "p95_ms": 37.36,
+      "p99_ms": 39.71,
+      "mean_ms": 33.67,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 词中间 breast",
+      "path": "/ingredients?name=breast&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 7.17,
+      "p95_ms": 8.8,
+      "p99_ms": 9.05,
+      "mean_ms": 7.33,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 单个汉字 蛋",
+      "path": "/ingredients?name=蛋&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 14.63,
+      "p95_ms": 15.8,
+      "p99_ms": 16.49,
+      "mean_ms": 14.77,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 拼写容错 chiken",
+      "path": "/ingredients?name=chiken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 57.99,
+      "p95_ms": 64.81,
+      "p99_ms": 72.9,
+      "mean_ms": 58.46,
+      "items": 50
+    },
+    {
+      "scenario": "每日营养 · 缓存未命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 4.1,
+      "p95_ms": 4.37,
+      "p99_ms": 4.55,
+      "mean_ms": 4.42,
+      "items": null
+    },
+    {
+      "scenario": "每日营养 · 缓存命中",
+      "path": "/meal-plans/daily-summary?date=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.06,
+      "p95_ms": 2.49,
+      "p99_ms": 3.29,
+      "mean_ms": 2.14,
+      "items": null
+    },
+    {
+      "scenario": "周计划详情",
+      "path": "/meal-plans/3",
+      "runs": 200,
+      "p50_ms": 3.61,
+      "p95_ms": 3.92,
+      "p99_ms": 4.51,
+      "mean_ms": 3.61,
+      "items": null
+    },
+    {
+      "scenario": "日历 · 一周餐次",
+      "path": "/meal-plans/entries?start=2026-12-07&end=2026-12-13",
+      "runs": 200,
+      "p50_ms": 2.82,
+      "p95_ms": 3.04,
+      "p99_ms": 3.23,
+      "mean_ms": 2.85,
+      "items": 21
+    },
+    {
+      "scenario": "库存列表",
+      "path": "/inventory",
+      "runs": 200,
+      "p50_ms": 11.0,
+      "p95_ms": 11.61,
+      "p99_ms": 70.75,
+      "mean_ms": 13.36,
+      "items": 300
+    },
+    {
+      "scenario": "库存预留视图",
+      "path": "/inventory/reservations",
+      "runs": 200,
+      "p50_ms": 17.66,
+      "p95_ms": 78.77,
+      "p99_ms": 84.92,
+      "mean_ms": 24.87,
+      "items": null
+    },
+    {
+      "scenario": "采购缺口预览",
+      "path": "/shopping-lists/preview",
+      "runs": 200,
+      "p50_ms": 10.58,
+      "p95_ms": 14.47,
+      "p99_ms": 69.85,
+      "mean_ms": 12.24,
+      "items": 221
+    },
+    {
+      "scenario": "菜谱列表",
+      "path": "/recipes?limit=20",
+      "runs": 200,
+      "p50_ms": 2.95,
+      "p95_ms": 3.16,
+      "p99_ms": 3.37,
+      "mean_ms": 2.99,
+      "items": 20
+    },
+    {
+      "scenario": "反向推荐",
+      "path": "/recipes/recommendations",
+      "runs": 200,
+      "p50_ms": 10.03,
+      "p95_ms": 70.05,
+      "p99_ms": 75.65,
+      "mean_ms": 14.19,
+      "items": 109
+    }
+  ],
+  "explain": {
+    "search_common_en": "Limit  (cost=4818.02..4818.15 rows=50 width=383) (actual time=8.663..8.669 rows=50 loops=1)\n  Buffers: shared hit=2682\n  ->  Sort  (cost=4818.02..4828.12 rows=4040 width=383) (actual time=8.661..8.663 rows=50 loops=1)\n        Sort Key: (CASE WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\nchicken\n%'::text) THEN 0 WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\nchicken%'::text) THEN 1 ELSE 2 END), id DESC\n        Sort Method: top-N heapsort  Memory: 76kB\n        Buffers: shared hit=2682\n        ->  Bitmap Heap Scan on ingredients  (cost=101.73..4683.82 rows=4040 width=383) (actual time=1.287..6.520 rows=3992 loops=1)\n              Recheck Cond: (search_text ~~ '%chicken%'::text)\n              Filter: (((visibility)::text = 'global'::text) OR (created_by_user_id = '39e04e85-0207-4302-83f6-2d7d4bb796a2'::uuid))\n              Heap Blocks: exact=2651\n              Buffers: shared hit=2682\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..100.72 rows=4042 width=0) (actual time=1.036..1.037 rows=3992 loops=1)\n                    Index Cond: (search_text ~~ '%chicken%'::text)\n                    Buffers: shared hit=31\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.130 ms\nExecution Time: 8.724 ms",
+    "search_common_zh": "Limit  (cost=6131.37..6137.20 rows=50 width=415) (actual time=10.190..11.937 rows=50 loops=1)\n  Buffers: shared hit=4461\n  ->  Gather Merge  (cost=6131.37..6327.85 rows=1684 width=415) (actual time=10.189..11.933 rows=50 loops=1)\n        Workers Planned: 2\n        Workers Launched: 2\n        Buffers: shared hit=4461\n        ->  Sort  (cost=5131.34..5133.45 rows=842 width=415) (actual time=8.476..8.479 rows=40 loops=3)\n              Sort Key: (CASE WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\n鸡胸\n%'::text) THEN 0 WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\n鸡胸%'::text) THEN 1 ELSE 2 END), (COALESCE(lower((name_i18n ->> 'zh'::text)), (name_normalized)::text)), id\n              Sort Method: top-N heapsort  Memory: 66kB\n              Buffers: shared hit=4461\n              Worker 0:  Sort Method: top-N heapsort  Memory: 68kB\n              Worker 1:  Sort Method: top-N heapsort  Memory: 67kB\n              ->  Parallel Seq Scan on ingredients  (cost=0.00..5103.37 rows=842 width=415) (actual time=0.068..7.795 rows=659 loops=3)\n                    Filter: ((search_text ~~ '%鸡胸%'::text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '39e04e85-0207-4302-83f6-2d7d4bb796a2'::uuid)))\n                    Rows Removed by Filter: 32691\n                    Buffers: shared hit=4357\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.120 ms\nExecution Time: 11.961 ms",
+    "search_rare": "Limit  (cost=348.78..348.81 rows=10 width=383) (actual time=1.836..1.838 rows=5 loops=1)\n  Buffers: shared hit=129\n  ->  Sort  (cost=348.78..348.81 rows=10 width=383) (actual time=1.835..1.836 rows=5 loops=1)\n        Sort Key: (CASE WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\nwalnuts, premium, smoked\n%'::text) THEN 0 WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\nwalnuts, premium, smoked%'::text) THEN 1 ELSE 2 END), id DESC\n        Sort Method: quicksort  Memory: 27kB\n        Buffers: shared hit=129\n        ->  Bitmap Heap Scan on ingredients  (cost=309.73..348.62 rows=10 width=383) (actual time=1.822..1.828 rows=5 loops=1)\n              Recheck Cond: (search_text ~~ '%walnuts, premium, smoked%'::text)\n              Filter: (((visibility)::text = 'global'::text) OR (created_by_user_id = '39e04e85-0207-4302-83f6-2d7d4bb796a2'::uuid))\n              Heap Blocks: exact=5\n              Buffers: shared hit=129\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..309.73 rows=10 width=0) (actual time=1.813..1.813 rows=5 loops=1)\n                    Index Cond: (search_text ~~ '%walnuts, premium, smoked%'::text)\n                    Buffers: shared hit=124\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.115 ms\nExecution Time: 1.858 ms",
+    "search_miss": "Limit  (cost=102.57..102.59 rows=10 width=383) (actual time=0.008..0.008 rows=0 loops=1)\n  Buffers: shared hit=9\n  ->  Sort  (cost=102.57..102.59 rows=10 width=383) (actual time=0.007..0.007 rows=0 loops=1)\n        Sort Key: (('zzzz'::text <<-> search_text)), id\n        Sort Method: quicksort  Memory: 25kB\n        Buffers: shared hit=9\n        ->  Bitmap Heap Scan on ingredients  (cost=63.64..102.40 rows=10 width=383) (actual time=0.006..0.006 rows=0 loops=1)\n              Filter: (('zzzz'::text <% search_text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '39e04e85-0207-4302-83f6-2d7d4bb796a2'::uuid)))\n              Buffers: shared hit=9\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..63.64 rows=10 width=0) (actual time=0.005..0.005 rows=0 loops=1)\n                    Index Cond: (search_text %> 'zzzz'::text)\n                    Buffers: shared hit=9\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.478 ms\nExecution Time: 0.019 ms",
+    "search_fuzzy": "Limit  (cost=149.22..149.25 rows=10 width=383) (actual time=28.038..28.040 rows=0 loops=1)\n  Buffers: shared hit=2703\n  ->  Sort  (cost=149.22..149.25 rows=10 width=383) (actual time=28.037..28.038 rows=0 loops=1)\n        Sort Key: (('chiken'::text <<-> search_text)), id\n        Sort Method: quicksort  Memory: 25kB\n        Buffers: shared hit=2703\n        ->  Bitmap Heap Scan on ingredients  (cost=110.30..149.06 rows=10 width=383) (actual time=28.030..28.031 rows=0 loops=1)\n              Filter: (('chiken'::text <% search_text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '39e04e85-0207-4302-83f6-2d7d4bb796a2'::uuid)))\n              Rows Removed by Filter: 3992\n              Heap Blocks: exact=2651\n              Buffers: shared hit=2703\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..110.29 rows=10 width=0) (actual time=1.136..1.137 rows=3992 loops=1)\n                    Index Cond: (search_text %> 'chiken'::text)\n                    Buffers: shared hit=52\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.628 ms\nExecution Time: 28.071 ms"
+  }
+}

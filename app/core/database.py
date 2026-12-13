@@ -45,6 +45,11 @@ def _build_connect_args(database_url: str) -> dict:
     关掉是白白损失性能, SSL 也非必需。故仅在识别为 pooled 端点时应用这两项。
 
     识别依据: 主机名含 'neon.tech'(Neon 托管)或 'pooler'(通用 PgBouncer 池)。
+
+    直连时另加 plan_cache_mode=force_custom_plan(D-P6): asyncpg 缓存的 prepared statement
+    执行 5 次后, Postgres 可能改用「不看参数值」的通用计划。食材搜索的 LIKE 模式决定了
+    trigram 索引有没有用, 通用计划猜错时 10 万食材下从 15 ms 退化到 95 ms(基准实测)。
+    生产 pooled 端点关了语句缓存, 每次都按实际参数规划, 本来就是这个行为 —— 这里让直连对齐生产。
     """
     pooled_markers = ("neon.tech", "pooler")
     is_pooled = any(marker in database_url for marker in pooled_markers)
@@ -53,7 +58,7 @@ def _build_connect_args(database_url: str) -> dict:
             "statement_cache_size": 0,  # 关闭 prepared statement 缓存(PgBouncer 事务模式必需)
             "ssl": True,                # 启用 SSL(Neon 强制); 替代 URL 里的 sslmode 参数
         }
-    return {}
+    return {"server_settings": {"plan_cache_mode": "force_custom_plan"}}
 
 
 engine = create_async_engine(

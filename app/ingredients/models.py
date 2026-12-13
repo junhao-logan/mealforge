@@ -6,14 +6,18 @@ from datetime import datetime
 from decimal import Decimal
 
 from sqlalchemy import (
+    DDL,
     BigInteger,
     CheckConstraint,
+    Computed,
     DateTime,
     ForeignKey,
     Index,
     Integer,
     Numeric,
     String,
+    Text,
+    event,
     func,
     text,
 )
@@ -22,6 +26,25 @@ from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
+
+# 搜索文本(D-P6): 规范名 + 所有译名, 各自 lower + 折叠空白(同 normalize_name), 去重后用换行拼接。
+# 换行当分隔符: 用户输入经 normalize_name 不可能含换行 → 搜索词不会跨两个名字拼出假匹配;
+# 而 '\n' || search_text 里「\n词」= 某个名字以该词开头(排序用)。
+# IMMUTABLE 才能用于生成列; 内容只依赖入参, 名副其实。
+# ⚠️ 与迁移 d7e3a9f1c2b4 里的定义必须一致(tests/ingredients/test_search.py 核对)。
+SEARCH_TEXT_FUNCTION_SQL = r"""
+CREATE OR REPLACE FUNCTION ingredient_search_text(canonical text, i18n jsonb)
+RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+AS $$
+    SELECT string_agg(DISTINCT n, E'\n' ORDER BY n)
+    FROM (
+        SELECT regexp_replace(btrim(lower(v)), '\s+', ' ', 'g') COLLATE "C" AS n
+        FROM (SELECT canonical AS v UNION ALL SELECT value FROM jsonb_each_text(i18n)) AS s
+    ) AS t
+    WHERE n <> ''
+$$
+"""
 
 
 class Ingredient(Base):
@@ -37,6 +60,12 @@ class Ingredient(Base):
     # JSONB 而非 name_zh 列: 加语言不改表; 搜索 / 排序 / AI 都能用上(前端字典做不到)。
     name_i18n: Mapped[dict[str, str]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb"), default=dict
+    )
+    # 搜索用(D-P6): 数据库在写入时按 SEARCH_TEXT_FUNCTION_SQL 自动生成并存储, 应用永远不写它。
+    # 存成列而非表达式索引: 短词(如两个汉字)凑不出完整三元组, 索引只能逐行复查;
+    # 表达式索引每复查一行都要重新展开 JSONB(原型 554 ms), 存好的列只是一次字符串比较(约 1 ms)。
+    search_text: Mapped[str | None] = mapped_column(
+        Text, Computed("ingredient_search_text(name_normalized, name_i18n)", persisted=True)
     )
     category: Mapped[str | None] = mapped_column(String(50))
 
@@ -112,6 +141,13 @@ class Ingredient(Base):
             "jsonb_typeof(name_i18n) = 'object'", name="name_i18n_object"
         ),
         Index("idx_ingredients_name_normalized", "name_normalized"),
+        # 包含匹配 / 拼写容错(D-P6): pg_trgm 三元组 GIN 索引
+        Index(
+            "idx_ingredients_search_trgm",
+            "search_text",
+            postgresql_using="gin",
+            postgresql_ops={"search_text": "gin_trgm_ops"},
+        ),
         Index("idx_ingredients_category", "category"),
         Index("idx_ingredients_source", "source"),
         Index("idx_ingredients_created_by", "created_by_user_id"),
@@ -122,3 +158,14 @@ class Ingredient(Base):
             postgresql_where=text("usda_fdc_id IS NOT NULL"),
         ),
     )
+
+
+# create_all(测试 / CI)建表前先备好扩展和函数, 与迁移建出的结构一致
+event.listen(
+    Ingredient.__table__, "before_create",
+    DDL("CREATE EXTENSION IF NOT EXISTS pg_trgm").execute_if(dialect="postgresql"),
+)
+event.listen(
+    Ingredient.__table__, "before_create",
+    DDL(SEARCH_TEXT_FUNCTION_SQL).execute_if(dialect="postgresql"),
+)

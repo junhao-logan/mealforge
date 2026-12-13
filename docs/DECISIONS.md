@@ -626,6 +626,21 @@
 - **备选（否决）**：locust / k6 压测生产（测的是吞吐和网络，不是要优化的查询本身，且打到真实库）；pytest-benchmark 进 CI（CI 机器数字不稳定，门禁会被噪声误伤）。
 - **基线结论**：搜索命中少时整表扫描约 175 ms（#21，且规范名 btree 在非 `C` 排序规则下也用不上）；多个接口 p95 被 Python GC 拉高 4–6 倍（#24）；daily-summary 缓存只省约 2 ms。
 
+### D-P6 — 食材搜索：生成列 `search_text` + pg_trgm ✅ 2026-12-13（第 3 批）
+
+- **问题**（D-P5 基线）：`规范名 LIKE '词%' OR EXISTS(jsonb_each_text(译名) LIKE '词%')` 走不了索引，10 万食材下命中少 / 按名排序时整表扫描约 180 ms；规范名的普通 btree 在非 `C` 排序规则下也用不上（技术债 #21）。而且只能前缀匹配，搜 breast 找不到 chicken breast。
+- **决定**：
+  - 生成列 `search_text = ingredient_search_text(name_normalized, name_i18n)`（STORED）：规范名 + 所有译名，各自小写、折叠空白，去重，**换行分隔**；IMMUTABLE SQL 函数，迁移 `d7e3a9f1c2b4` 与模型各存一份定义，测试核对一致。
+  - `search_text` 上建 pg_trgm GIN 索引；查询改成 `search_text LIKE '%词%'`（包含匹配）。
+  - 排序：完全相同 > 某个名字以词开头 > 只是包含，再按用户选的排序（Logan 2026-12-13 确认）。
+  - 拼写容错只做兜底：包含匹配 0 条、第一页、≥4 个字符的纯 ASCII 词时，`词 <% search_text`（word_similarity ≥ 0.5），按相似度排；响应头 `X-Search-Mode: fuzzy`（CORS expose），前端提示「以下是相近结果」并仍提供「创建 xxx」。
+  - 直连数据库时 `plan_cache_mode=force_custom_plan`，与生产 pooled 端点（无语句缓存）的规划行为一致。
+- **为什么存一列，而不是表达式索引**：原型里表达式索引让「鸡胸」反而变慢（182 → 554 ms）。两个汉字凑不出完整三元组，索引筛不掉行，只能逐行复查，表达式索引每复查一行都要重新展开 JSONB；存好的列复查只是一次字符串比较（约 12 ms）。代价：每行多存一份名字（10 万行索引约 10 MB），写入时数据库多算一次（可忽略）。
+- **为什么换行分隔**：用户输入经 `normalize_name` 不可能含换行，所以搜索词不会跨两个名字拼出假匹配（「beef 猪」不会因 beef + 猪肉 命中）；同时 `'\n' || search_text` 里有 `\n词` 就等于「某个名字以词开头」，排序不需要再展开 JSONB。
+- **为什么容错只做兜底**：一直开着结果杂（搜 egg 会混进拼写相近但无关的词）且每次多一次相似度查询；中文 / 短词的三元组相似度没有意义。
+- **备选（否决）**：表达式 GIN 索引（短词慢，见上）；规范名 / 译名两支 UNION + `text_pattern_ops` btree（仍只能前缀，做不了包含和容错）；Postgres 全文检索 tsvector（按词切分，中文需要分词扩展，Neon 不一定有，且做不了词中间匹配）；外部搜索引擎（Meilisearch 等，多一个服务，15 → 10 万行的量级用不着）。
+- **效果**（D-P5 同一脚本）：搜索最坏 p95 195 → 17 ms；命中少 / 无结果约 40–50 倍；常见英文词 5 → 9 ms（换来相关性排序）。见 `docs/BENCHMARKS.md` 第 2 节。
+
 ## 技术债
 
 | # | 债务 | 来源 | 状态 |
@@ -650,10 +665,11 @@
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
 | 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
-| 21 | 食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）。D-P5 实测：10 万食材下命中少 / 按名排序时约 175 ms；规范名的普通 btree 在非 `C` 排序规则下也用不上 `LIKE '前缀%'` | I18N-3 | ⏳ 第 3 批第 2 项 pg_trgm 重做搜索时解决 |
+| 21 | ~~食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）~~ | I18N-3 | ✅ 2026-12-13（D-P6：生成列 + pg_trgm，最坏 p95 195 → 17 ms） |
 | 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |
 | 23 | AI 新建的食材 `name` 是生成时的语言，但没记是哪种语言（`name_i18n` 为空） | I18N-3 | ⏳ 第 4 批：确认草稿时带上生成语言，写成 `name_i18n = {lang: name}` |
 | 24 | 多个接口 p95 / p99 比 p50 高 4–6 倍（库存预留 17 → 75 ms），关掉 GC 后消失 → Python 分代 GC 全量回收造成的尾延迟 | D-P5 | ⏳ 待评估：启动后 `gc.freeze()` / 调高 GC 阈值，用基准脚本验证 |
+| 25 | 食材「按名字排序」不搜索时要对全部可见食材按 `coalesce(lower(译名), 规范名)` 排序，10 万行约 33 ms | D-P6 | ⏳ 低：生产只有十几个全局食材；量大时为常用语言建表达式索引 |
 
 ---
 

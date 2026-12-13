@@ -100,6 +100,10 @@ async def main(args: argparse.Namespace) -> None:
                  "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent"),
         Scenario("食材搜索 · 无结果 zzzz", "/ingredients?name=zzzz&limit=50&sort=recent"),
         Scenario("食材浏览 · 按中文名排序", "/ingredients?limit=50&sort=name&lang=zh"),
+        # D-P6 起才有的行为(基线里没有可比数字)
+        Scenario("食材搜索 · 词中间 breast", "/ingredients?name=breast&limit=50&sort=recent"),
+        Scenario("食材搜索 · 单个汉字 蛋", "/ingredients?name=蛋&limit=50&sort=recent"),
+        Scenario("食材搜索 · 拼写容错 chiken", "/ingredients?name=chiken&limit=50&sort=recent"),
         Scenario("每日营养 · 缓存未命中", f"/meal-plans/daily-summary?date={today}",
                  before_each=drop_summary),
         Scenario("每日营养 · 缓存命中", f"/meal-plans/daily-summary?date={today}"),
@@ -175,6 +179,7 @@ async def explain_search(client, engine) -> dict[str, str]:
         ("search_common_zh", "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh"),
         ("search_rare", "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent"),
         ("search_miss", "/ingredients?name=zzzz&limit=50&sort=recent"),
+        ("search_fuzzy", "/ingredients?name=chiken&limit=50&sort=recent"),
     ]:
         captured.clear()
         event.listen(sync_engine, "before_cursor_execute", grab)

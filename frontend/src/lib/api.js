@@ -21,7 +21,8 @@ const TIME_ZONE = browserTimeZone()
 // 方案: 调用方把 getToken 传进来(见 useApi hook), 或用全局注册。
 // 这里用"传入 token"的简单做法: 每个请求带上当前 token。
 
-async function request(method, path, { token, body, params } = {}) {
+// withHeaders: true 时返回 { data, headers }, 给需要读响应头的调用方(如食材搜索的 X-Search-Mode)
+async function request(method, path, { token, body, params, withHeaders = false } = {}) {
     // 拼 query 参数
     let url = `${BASE_URL}${path}`
     if (params) {
@@ -40,7 +41,7 @@ async function request(method, path, { token, body, params } = {}) {
     })
 
     // 204 无内容
-    if (resp.status === 204) return null
+    if (resp.status === 204) return withHeaders ? { data: null, headers: resp.headers } : null
 
     const data = await resp.json().catch(() => null)
 
@@ -50,7 +51,7 @@ async function request(method, path, { token, body, params } = {}) {
         const { message, code, params } = parseApiError(data, resp.status)
         throw new ApiError(message, resp.status, code, params)
     }
-    return data
+    return withHeaders ? { data, headers: resp.headers } : data
 }
 
 export class ApiError extends Error {
@@ -70,4 +71,11 @@ export const api = {
     put: (path, opts) => request('PUT', path, opts),
     patch: (path, opts) => request('PATCH', path, opts),
     del: (path, opts) => request('DELETE', path, opts),
+}
+
+// 食材搜索(D-P6): 包含匹配搜不到时, 后端对英文词做拼写容错, 并以响应头 X-Search-Mode: fuzzy 标明。
+// 返回 { items, fuzzy }: fuzzy=true 时界面要提示「以下是相近结果」。
+export async function searchIngredients(call, params) {
+    const { data, headers } = await call(api.get, '/ingredients', { params, withHeaders: true })
+    return { items: data || [], fuzzy: headers.get('X-Search-Mode') === 'fuzzy' }
 }

@@ -196,6 +196,7 @@
     "amount": "量",
     "searchPh": "搜索食材…",
     "searching": "搜索中…",
+    "fuzzyHint": "没有完全匹配「{{query}}」的结果，以下是相近结果：",
     "private": "私人",
     "createNamed": "创建 \"{{name}}\"",
     "errName": "请填写菜名",

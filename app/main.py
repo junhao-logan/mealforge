@@ -21,6 +21,8 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    # 前端要读的自定义响应头(跨域默认读不到): 食材搜索是否为拼写容错结果(D-P6)
+    expose_headers=["X-Search-Mode"],
 )
 
 app.include_router(health_router)

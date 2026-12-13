@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { useDebounce } from '@/hooks/useDebounce'
-import { api } from '@/lib/api'
+import { api, searchIngredients } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
@@ -91,6 +91,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
     const [query, setQuery] = useState('')
     const debounced = useDebounce(query, 300)
     const [results, setResults] = useState([])
+    const [fuzzy, setFuzzy] = useState(false)   // D-P6: 结果是拼写容错的相近结果
     const [loading, setLoading] = useState(false)
 
     useEffect(() => {
@@ -102,10 +103,10 @@ function SelectIngredientView({ onPick, onCreateNew }) {
                 if (tab === 'mine') params.scope = 'mine'
                 if (debounced) params.name = debounced
                 if (sort === 'name') params.lang = lang   // I18N-3: 按界面语言的译名排
-                const data = await call(api.get, '/ingredients', { params })
-                if (alive) setResults(data || [])
+                const { items, fuzzy: isFuzzy } = await searchIngredients(call, params)
+                if (alive) { setResults(items); setFuzzy(isFuzzy) }
             } catch {
-                if (alive) setResults([])
+                if (alive) { setResults([]); setFuzzy(false) }
             } finally {
                 if (alive) setLoading(false)
             }
@@ -152,6 +153,9 @@ function SelectIngredientView({ onPick, onCreateNew }) {
             {/* 结果列表 */}
             <div className="max-h-72 space-y-1 overflow-y-auto">
                 {loading && <p className="py-4 text-center text-sm text-slate-400">{t('common.loading')}</p>}
+                {!loading && fuzzy && (
+                    <p className="px-3 py-1 text-xs text-amber-700">{t('recipes.fuzzyHint', { query: debounced })}</p>
+                )}
 
                 {!loading && results.map((ing) => (
                     <button

@@ -11,7 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { useDebounce } from '@/hooks/useDebounce'
-import { api } from '@/lib/api'
+import { api, searchIngredients } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
@@ -260,20 +260,21 @@ function InlineIngredientSearch({ onPick, onCreateNew }) {
     const [query, setQuery] = useState('')
     const debounced = useDebounce(query, 300)
     const [results, setResults] = useState([])
+    const [fuzzy, setFuzzy] = useState(false)   // D-P6: 结果是拼写容错的相近结果
     const [loading, setLoading] = useState(false)
 
     useEffect(() => {
         let alive = true
         async function search() {
-            if (!debounced) { setResults([]); return }
+            if (!debounced) { setResults([]); setFuzzy(false); return }
             setLoading(true)
             try {
-                const data = await call(api.get, '/ingredients', {
-                    params: { name: debounced, limit: 50 },
-                })
-                if (alive) setResults(data || [])
+                const { items, fuzzy: isFuzzy } = await searchIngredients(
+                    call, { name: debounced, limit: 50 },
+                )
+                if (alive) { setResults(items); setFuzzy(isFuzzy) }
             } catch {
-                if (alive) setResults([])
+                if (alive) { setResults([]); setFuzzy(false) }
             } finally {
                 if (alive) setLoading(false)
             }
@@ -282,7 +283,8 @@ function InlineIngredientSearch({ onPick, onCreateNew }) {
         return () => { alive = false }
     }, [debounced, call])
 
-    const noResult = !loading && results.length === 0 && debounced
+    // 相近结果(拼写容错)也算「没搜到原词」: 照样提供「创建 xxx」
+    const noResult = !loading && (results.length === 0 || fuzzy) && debounced
 
     return (
         <div>
@@ -299,6 +301,9 @@ function InlineIngredientSearch({ onPick, onCreateNew }) {
             {(results.length > 0 || loading || noResult) && (
                 <div className="mt-1 max-h-40 space-y-0.5 overflow-y-auto">
                     {loading && <p className="py-2 text-center text-xs text-slate-400">{t('recipes.searching')}</p>}
+                    {!loading && fuzzy && (
+                        <p className="px-2 py-1 text-xs text-amber-700">{t('recipes.fuzzyHint', { query: debounced })}</p>
+                    )}
                     {results.map((ing) => (
                         <button
                             key={ing.id}
