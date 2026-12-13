@@ -1,0 +1,20 @@
+name: Prod read-only check
+
+# 手动触发的只读诊断: 在 Fly 机器内跑 app/ops 下的只读脚本, 结果打在本 job 日志里。
+# 用机器自己的 DATABASE_URL(Fly secret), 连接串不经过 GitHub、不打印; 脚本事务为 READ ONLY。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  seed-names:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+      - name: Check seed ingredient names (read-only)
+        run: flyctl ssh console -a mealforge -C "python -m app.ops.check_seed_names"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
