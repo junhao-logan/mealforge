@@ -909,3 +909,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 直连数据库 `plan_cache_mode=force_custom_plan`（对齐生产，修本地通用计划退化）
 - 基准：搜索最坏 p95 195 → 17 ms；技术债 #21 ✅，新增 #25
 - 测试 225 → 243
+
+## 2026-12-13 — 第 3 批 ③：GC 尾延迟
+
+- 缓存失效第二版核实后暂无触发点 → 改做技术债 #24（Logan 决定）；#13 补设计说明
+- `app/main.py`：lifespan 启动时 `gc.collect()` + `gc.freeze()`（D-P7）
+- 基准脚本进入 lifespan；库存预留 p95 79 → 22 ms、反向推荐 70 → 18 ms
+- 测试 243 → 245

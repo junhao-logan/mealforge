@@ -641,6 +641,15 @@
 - **备选（否决）**：表达式 GIN 索引（短词慢，见上）；规范名 / 译名两支 UNION + `text_pattern_ops` btree（仍只能前缀，做不了包含和容错）；Postgres 全文检索 tsvector（按词切分，中文需要分词扩展，Neon 不一定有，且做不了词中间匹配）；外部搜索引擎（Meilisearch 等，多一个服务，15 → 10 万行的量级用不着）。
 - **效果**（D-P5 同一脚本）：搜索最坏 p95 195 → 17 ms；命中少 / 无结果约 40–50 倍；常见英文词 5 → 9 ms（换来相关性排序）。见 `docs/BENCHMARKS.md` 第 2 节。
 
+### D-P7 — 启动后 `gc.freeze()` 消除 GC 尾延迟 ✅ 2026-12-13（第 3 批）
+
+- **问题**（D-P5 基线，技术债 #24）：库存预留 p50 17 ms、p95 75–97 ms；关掉 GC 后 p95 13.6 ms。Python 分代 GC 做全量（第 2 代）回收时，要遍历启动时加载的几十万个长期对象（FastAPI 路由、Pydantic / SQLAlchemy 元数据、模块），正好撞上的请求就多出几十毫秒。分配对象多的接口（库存预留、反向推荐、采购缺口）更容易触发。
+- **决定**：FastAPI lifespan 启动时 `gc.collect()` + `gc.freeze()`（`app/main.py` 的 `freeze_startup_heap`）。冻结后这些对象移到「永久代」，以后的回收跳过它们；请求中产生的新对象照常回收。
+- **效果**：库存预留 p95 78.8 → 21.5 ms、反向推荐 70.0 → 18.1 ms、库存列表 / 采购缺口 p99 约 70 → 16 ms；p50 不变。见 `docs/BENCHMARKS.md` 第 3 节。
+- **备选**：`gc.set_threshold` 调高阈值（实测效果相近，但推迟真正垃圾的回收、内存峰值更高，阈值也难解释）；`gc.disable()`（循环引用永不回收，内存泄漏风险）；多 worker 分摊（掩盖问题，免费机器内存不够）。
+- **代价**：启动时已存在的对象永不被回收（它们本来就活到进程结束）；启动后才加载的模块不受益（量很小）。
+- **基准脚本**：`run.py` 现在进入 `app.router.lifespan_context`，和 uvicorn 一样执行启动逻辑。
+
 ## 技术债
 
 | # | 债务 | 来源 | 状态 |
@@ -657,7 +666,7 @@
 | 10 | ~~`.env.example` 缺 4 个 config 项（CORS 一项 + Gemini 三项）~~ | Week 7、Week 10 | ✅ 2026-08-13（DEP8） |
 | 11 | ~~`create_async_engine` 无 `connect_args`，接 Neon 需加 `statement_cache_size=0`~~ | DEP3 | ✅ Week 11 Step 2 |
 | 12 | ~~全仓 lint 欠账（CI 仅覆盖 shopping/ingredients/recipes/ai/meal_plans/tests）~~ | Week 7+ | ✅ 2026-09-24（DEP10：ruff 全仓清零 + 前端 eslint 0 error，均进 CI） |
-| 13 | 缓存失效第二版：variant 营养变更 → 反查受影响天精准失效 | D-P2 | ⏳ 低（TTL 兜底中） |
+| 13 | 缓存失效第二版：variant 营养变更 → 反查受影响天精准失效 | D-P2 | ⏳ 暂无触发点（2026-12-13 核实：variant 建好后没有任何接口改它的营养 / 配料）。做菜谱编辑时一起做：改完营养后 `SELECT DISTINCT user_id, scheduled_date FROM meal_plan_entries JOIN meal_plans … WHERE recipe_variant_id = :id AND scheduled_date >= 今天 - 缓存 TTL 覆盖的天数`，逐用户 `invalidate_summary`；全局菜谱会影响多个用户，所以按 (user, date) 反查而不是只查当前用户 |
 | 14 | ~~README 严重过期：写"Week 4 of 12"，技术栈误列 TypeScript / Celery / Claude API~~ | Week 1 | ✅ Week 11 Step 10 重写（成品定位，真实技术栈，删坏 badge） |
 | 15 | `VITE_API_URL` 缺失时静默退回 `http://127.0.0.1:8000`，生产构建应直接失败 | DEP4 | ⏳ 低（Step 6 已在 Cloudflare 配好该变量规避；代码层加固待后续迭代） |
 | 16 | ~~`frontend/` 无 `.env.example`（构建期变量无清单）~~ | DEP8 | ✅ 2026-08-14 |
@@ -668,7 +677,7 @@
 | 21 | ~~食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）~~ | I18N-3 | ✅ 2026-12-13（D-P6：生成列 + pg_trgm，最坏 p95 195 → 17 ms） |
 | 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |
 | 23 | AI 新建的食材 `name` 是生成时的语言，但没记是哪种语言（`name_i18n` 为空） | I18N-3 | ⏳ 第 4 批：确认草稿时带上生成语言，写成 `name_i18n = {lang: name}` |
-| 24 | 多个接口 p95 / p99 比 p50 高 4–6 倍（库存预留 17 → 75 ms），关掉 GC 后消失 → Python 分代 GC 全量回收造成的尾延迟 | D-P5 | ⏳ 待评估：启动后 `gc.freeze()` / 调高 GC 阈值，用基准脚本验证 |
+| 24 | ~~多个接口 p95 / p99 比 p50 高 4–6 倍（库存预留 17 → 75 ms），关掉 GC 后消失 → Python 分代 GC 全量回收造成的尾延迟~~ | D-P5 | ✅ 2026-12-13（D-P7：启动后 `gc.freeze()`，库存预留 p95 79 → 22 ms） |
 | 25 | 食材「按名字排序」不搜索时要对全部可见食材按 `coalesce(lower(译名), 规范名)` 排序，10 万行约 33 ms | D-P6 | ⏳ 低：生产只有十几个全局食材；量大时为常用语言建表达式索引 |
 
 ---
