@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends
 from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.dependencies import get_current_user
 from app.core.cache import invalidate_all_summaries
 from app.core.database import get_db
+from app.core.errors import AppError
 from app.core.redis import get_redis
 from app.nutrition.models import UserNutritionGoal
 from app.nutrition.schemas import (
@@ -54,8 +55,10 @@ async def compute_goal(
         if getattr(user, f) is None
     ]
     if missing:
-        raise HTTPException(
-            422, f"请先补全身体数据后再计算目标, 缺少: {', '.join(missing)}"
+        raise AppError(
+            422, "nutrition.body_metrics_incomplete",
+            f"Complete body metrics first; missing: {', '.join(missing)}",
+            fields=missing,
         )
 
     result = compute_nutrition_goal(
@@ -106,7 +109,7 @@ async def get_goal(
         select(UserNutritionGoal).where(UserNutritionGoal.user_id == user.id)
     )).scalar_one_or_none()
     if goal is None:
-        raise HTTPException(404, "尚未设置营养目标")
+        raise AppError(404, "nutrition.goal_not_set", "Nutrition goal not set")
     return goal
 
 

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from datetime import date
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.dates import get_today
+from app.core.errors import AppError
 from app.ingredients.access import ingredient_briefs
 from app.inventory import services
 from app.inventory.reservations import compute_reservations
@@ -87,7 +88,9 @@ async def update_inventory_item(
     """手动修正批次(改量/补填过期日)。不记流水。"""
     item = await services.get_owned_item(db, user.id, item_id)
     if item is None:
-        raise HTTPException(404, f"库存批次 id={item_id} 不存在")
+        raise AppError(
+            404, "inventory.item_not_found", f"Inventory item {item_id} not found", id=item_id
+        )
 
     item = await services.update_inventory_item(db, item, payload)
     await db.commit()
@@ -104,7 +107,9 @@ async def delete_inventory_item(
     """删批次(录错/扔了一律直接删, 不记流水)。"""
     item = await services.get_owned_item(db, user.id, item_id)
     if item is None:
-        raise HTTPException(404, f"库存批次 id={item_id} 不存在")
+        raise AppError(
+            404, "inventory.item_not_found", f"Inventory item {item_id} not found", id=item_id
+        )
 
     await db.delete(item)
     await db.commit()

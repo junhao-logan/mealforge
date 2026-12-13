@@ -8,6 +8,7 @@ from sqlalchemy import select
 
 from app.ingredients.models import Ingredient
 from app.inventory.models import InventoryItem
+from tests.factories import error_code
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -65,6 +66,8 @@ async def test_inventory_rejects_grams_for_unit_native(api_client):
         "ingredient_id": ing_id, "input_amount": 100, "input_unit": "g",
     })
     assert resp.status_code == 422
+    assert error_code(resp) == "ingredient.unit_not_allowed"
+    assert resp.json()["detail"]["params"] == {"name": "包子", "unit": "g", "allowed": ["个"]}
 
 
 async def test_mass_ingredient_allows_portion_and_grams(api_client):

@@ -1,7 +1,7 @@
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from redis.asyncio import Redis
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,6 +19,7 @@ from app.auth.dependencies import get_current_user
 from app.core.cache import cache_get, cache_set, invalidate_summary, summary_key
 from app.core.database import get_db
 from app.core.dates import get_today
+from app.core.errors import AppError
 from app.core.redis import get_redis
 from app.inventory import services as inventory_services
 from app.inventory.models import EntryBatchPick, InventoryItem
@@ -74,9 +75,11 @@ async def generate_meal_plan_endpoint(
             recipe_source=payload.recipe_source, language=payload.language,
         )
     except EmptyRecipeCatalogError as e:
-        raise HTTPException(400, str(e)) from e
+        raise AppError(400, e.code, str(e)) from e
     except (AiError, RecipeValidationError) as e:
-        raise HTTPException(502, "AI 生成暂时不可用, 请稍后重试") from e
+        raise AppError(
+            502, "ai.unavailable", "AI generation is temporarily unavailable"
+        ) from e
 
 
 @router.post("/generate/commit", response_model=MealPlanRead, status_code=201)
@@ -108,7 +111,10 @@ async def commit_meal_plan_draft(
     existing_ids = {e.recipe_variant_id for e in payload.entries if e.new_recipe is None}
     missing = await _invisible_variants(db, user, existing_ids)
     if missing:
-        raise HTTPException(400, f"引用了不可见的菜谱做法: {sorted(missing)}")
+        raise AppError(
+            400, "meal_plan.variants_not_visible",
+            f"Recipe variants not visible: {sorted(missing)}", ids=sorted(missing),
+        )
 
     # 3) 逐条追加 entry; new_recipe → 现在才落库(去重食材 + 建菜谱), 按需撑大日期范围
     affected: set[date] = set()
@@ -119,7 +125,10 @@ async def commit_meal_plan_draft(
             elif e.recipe_variant_id is not None:
                 variant_id = e.recipe_variant_id
             else:
-                raise HTTPException(400, "每条 entry 需给 recipe_variant_id 或 new_recipe")
+                raise AppError(
+                    400, "meal_plan.entry_source_required",
+                    "Each entry needs recipe_variant_id or new_recipe",
+                )
             sched = start + timedelta(days=e.day_offset)
             expand_plan_range(plan, sched)
             db.add(MealPlanEntry(
@@ -131,7 +140,7 @@ async def commit_meal_plan_draft(
             ))
             affected.add(sched)
     except RecipeValidationError as ex:
-        raise HTTPException(400, str(ex)) from ex
+        raise AppError(400, "ai.draft_invalid", str(ex)) from ex
 
     await db.commit()
 
@@ -159,7 +168,7 @@ async def _get_owned_plan(
         stmt = stmt.options(selectinload(MealPlan.entries))
     plan = (await db.execute(stmt)).scalar_one_or_none()
     if plan is None or plan.user_id != user.id:
-        raise HTTPException(404, f"计划 id={plan_id} 不存在")
+        raise AppError(404, "meal_plan.not_found", f"Meal plan {plan_id} not found", id=plan_id)
     return plan
 
 
@@ -185,7 +194,9 @@ async def _get_owned_entry(
         stmt = stmt.with_for_update().execution_options(populate_existing=True)
     entry = (await db.execute(stmt)).scalar_one_or_none()
     if entry is None or entry.meal_plan_id != plan.id:
-        raise HTTPException(404, f"餐次 id={entry_id} 不存在")
+        raise AppError(
+            404, "meal_plan.entry_not_found", f"Meal entry {entry_id} not found", id=entry_id
+        )
     return entry
 
 
@@ -215,7 +226,9 @@ async def create_plan(
     db: AsyncSession = Depends(get_db),
 ) -> MealPlanRead:
     if payload.end_date < payload.start_date:
-        raise HTTPException(422, "end_date 不能早于 start_date")
+        raise AppError(
+            422, "validation.date_range_inverted", "end_date must not be before start_date"
+        )
 
     plan = MealPlan(
         user_id=user.id, name=payload.name,
@@ -268,9 +281,12 @@ async def list_entries_in_range(
     无 N+1: 单查询 join。按日期→餐次序→sort_order 排序。
     """
     if end < start:
-        raise HTTPException(422, "end 不能早于 start")
+        raise AppError(422, "validation.date_range_inverted", "end must not be before start")
     if (end - start).days > 400:
-        raise HTTPException(422, "日期范围过大(最多约一年)")
+        raise AppError(
+            422, "validation.date_range_too_large",
+            "Date range too large (max 400 days)", max_days=400,
+        )
     stmt = (
         select(
             MealPlanEntry.id, MealPlan.id,
@@ -379,7 +395,11 @@ async def quick_log(
     redis: Redis = Depends(get_redis),
 ) -> MealPlanEntry:
     if await _invisible_variants(db, user, [payload.recipe_variant_id]):
-        raise HTTPException(404, f"菜谱版本 id={payload.recipe_variant_id} 不存在")
+        raise AppError(
+            404, "recipe_variant.not_found",
+            f"Recipe variant {payload.recipe_variant_id} not found",
+            id=payload.recipe_variant_id,
+        )
 
     d = payload.scheduled_date or today
 
@@ -433,7 +453,9 @@ async def delete_plan(
     plan = await _get_owned_plan(db, plan_id, user, with_entries=True)
     # 默认 plan(Quick Log)是系统级收纳计划, 不可删除(前端也不显示删除按钮, 这里硬兜底)
     if plan.plan_type == "default":
-        raise HTTPException(400, "默认计划(Quick Log)不可删除")
+        raise AppError(
+            400, "meal_plan.default_undeletable", "The default plan (Quick Log) cannot be deleted"
+        )
     days = _dates_in(plan.start_date, plan.end_date)   # 删前记下覆盖的天
 
     losses: list[dict] = []
@@ -475,7 +497,11 @@ async def add_entry(
     expand_plan_range(plan, payload.scheduled_date)
 
     if await _invisible_variants(db, user, [payload.recipe_variant_id]):
-        raise HTTPException(404, f"菜谱版本 id={payload.recipe_variant_id} 不存在")
+        raise AppError(
+            404, "recipe_variant.not_found",
+            f"Recipe variant {payload.recipe_variant_id} not found",
+            id=payload.recipe_variant_id,
+        )
 
     entry = MealPlanEntry(
         meal_plan_id=plan.id,
@@ -600,11 +626,14 @@ async def set_entry_picks(
     """
     entry = await _get_owned_entry(db, plan_id, entry_id, user)
     if entry.is_completed:
-        raise HTTPException(400, "Meal already completed; batches can no longer be changed")
+        raise AppError(
+            400, "picks.entry_completed",
+            "Meal already completed; batches can no longer be changed",
+        )
 
     ids = payload.inventory_item_ids
     if len(set(ids)) != len(ids):
-        raise HTTPException(400, "Duplicate batch in selection")
+        raise AppError(400, "picks.duplicate_batch", "Duplicate batch in selection")
 
     in_recipe = (await db.execute(
         select(RecipeIngredient.id).where(
@@ -613,7 +642,7 @@ async def set_entry_picks(
         ).limit(1)
     )).scalar_one_or_none()
     if in_recipe is None:
-        raise HTTPException(400, "Ingredient is not used by this meal")
+        raise AppError(400, "picks.ingredient_not_in_meal", "Ingredient is not used by this meal")
 
     if ids:
         items = {
@@ -636,9 +665,15 @@ async def set_entry_picks(
             it = items.get(bid)
             if (it is None or it.user_id != user.id
                     or it.ingredient_id != payload.ingredient_id):
-                raise HTTPException(400, f"Batch {bid} is not available for this ingredient")
+                raise AppError(
+                    400, "picks.batch_unavailable",
+                    f"Batch {bid} is not available for this ingredient", id=bid,
+                )
             if free.get(bid, Decimal("0")) + own.get(bid, Decimal("0")) <= 0:
-                raise HTTPException(400, f"Batch {bid} is fully reserved by other meals")
+                raise AppError(
+                    400, "picks.batch_fully_reserved",
+                    f"Batch {bid} is fully reserved by other meals", id=bid,
+                )
 
     await db.execute(delete(EntryBatchPick).where(
         EntryBatchPick.entry_id == entry.id,

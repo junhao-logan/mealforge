@@ -13,6 +13,7 @@ from app.inventory.models import EntryBatchPick
 from app.inventory.reservations import compute_reservations
 from app.inventory.services import deduct_for_entry
 from tests.factories import (
+    error_code,
     make_entry,
     make_ingredient,
     make_plan,
@@ -355,6 +356,8 @@ async def test_api_rejects_batch_fully_reserved_by_others(api_client):
         json={"ingredient_id": egg.id, "inventory_item_ids": [soon.id]},
     )
     assert r.status_code == 400
+    assert error_code(r) == "picks.batch_fully_reserved"
+    assert r.json()["detail"]["params"] == {"id": soon.id}
 
 
 async def test_api_rejects_wrong_ingredient_or_foreign_batch(api_client):
@@ -368,8 +371,10 @@ async def test_api_rejects_wrong_ingredient_or_foreign_batch(api_client):
 
     r = await client.put(url, json={"ingredient_id": salt.id, "inventory_item_ids": []})
     assert r.status_code == 400          # 这顿饭不用盐
+    assert error_code(r) == "picks.ingredient_not_in_meal"
     r = await client.put(url, json={"ingredient_id": egg.id, "inventory_item_ids": [foreign.id]})
     assert r.status_code == 400          # 别人的批次
+    assert error_code(r) == "picks.batch_unavailable"
 
 
 async def test_api_cannot_pick_for_completed_meal(api_client):
@@ -383,3 +388,4 @@ async def test_api_cannot_pick_for_completed_meal(api_client):
         json={"ingredient_id": egg.id, "inventory_item_ids": [later.id]},
     )
     assert r.status_code == 400
+    assert error_code(r) == "picks.entry_completed"

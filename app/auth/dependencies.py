@@ -1,7 +1,7 @@
 from typing import Any
 
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.database import get_db
+from app.core.errors import AppError
 from app.users.models import User
 
 settings = get_settings()
@@ -39,14 +40,16 @@ async def get_current_user(
     try:
         claims = await run_in_threadpool(_verify_clerk_jwt, creds.credentials)
     except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status.HTTP_401_UNAUTHORIZED, "Invalid or expired token"
+        raise AppError(
+            status.HTTP_401_UNAUTHORIZED, "auth.invalid_token", "Invalid or expired token"
         ) from exc
 
     # azp 校验：留空则跳过（dev 裸 token 测试用）
     if settings.clerk_authorized_parties:
         if claims.get("azp") not in settings.clerk_authorized_parties:
-            raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Untrusted party")
+            raise AppError(
+                status.HTTP_401_UNAUTHORIZED, "auth.untrusted_party", "Untrusted party"
+            )
 
     clerk_user_id: str = claims["sub"]
     email: str | None = claims.get("email")

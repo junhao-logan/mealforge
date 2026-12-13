@@ -17,6 +17,11 @@ def utc_today() -> date:
     """接口不带 X-Timezone 时, 服务端的「今天」是 UTC 日期(app/core/dates.py)。
     依赖真实「今天」的测试要用它, 不能用 date.today()(本机时区): 纽约晚 8 点后两者差一天。"""
     return today_in(None)
+
+
+def error_code(resp) -> str:
+    """AppError 响应的错误码(I18N-2): detail = {code, message, params}。"""
+    return resp.json()["detail"]["code"]
 WEEK_END = TODAY + timedelta(days=6)
 
 

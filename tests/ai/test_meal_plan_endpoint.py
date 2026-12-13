@@ -3,7 +3,7 @@ import pytest
 
 import app.ai.services as svc
 from app.ai.client import AiError, AiResult
-from tests.factories import make_ingredient, make_variant
+from tests.factories import error_code, make_ingredient, make_variant
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -86,6 +86,7 @@ async def test_generate_plan_endpoint_empty_400(api_client, monkeypatch):
 
     resp = await client.post("/meal-plans/generate", json={"days": 3})
     assert resp.status_code == 400
+    assert error_code(resp) == "ai.no_recipes"
 
 
 async def test_generate_plan_endpoint_ai_fail_502(api_client, monkeypatch):
@@ -100,6 +101,7 @@ async def test_generate_plan_endpoint_ai_fail_502(api_client, monkeypatch):
 
     resp = await client.post("/meal-plans/generate", json={})
     assert resp.status_code == 502
+    assert error_code(resp) == "ai.unavailable"
 
 # ---------- 阶段B: recipe_source='new' (AI 现编新菜谱/新食材) ----------
 
