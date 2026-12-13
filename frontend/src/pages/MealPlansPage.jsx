@@ -68,7 +68,8 @@ export function MealPlansPage() {
         const es = (d.entries || []).map((e, i) => ({
             ...e, _key: `d${i}`, servings: Number(e.servings) || 1,
         }))
-        setDraft({ start_date: d.start_date, targetPlanId, entries: es })
+        // language: 生成时的界面语言(F10), 确认时原样带回, 新食材按它记名字的语言
+        setDraft({ start_date: d.start_date, language: d.language, targetPlanId, entries: es })
         // 自动跳到草稿起始那周, 保证看得到绿色虚线卡
         setGranularity('week')
         setAnchor(weekStart(parseISO(d.start_date)))
@@ -99,6 +100,7 @@ export function MealPlansPage() {
                 }),
             }
             if (draft.targetPlanId) body.target_plan_id = Number(draft.targetPlanId)
+            if (draft.language) body.language = draft.language
             await call(api.post, '/meal-plans/generate/commit', { body })
             setDraft(null)
         } catch (e) {

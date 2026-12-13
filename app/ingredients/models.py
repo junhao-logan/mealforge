@@ -55,7 +55,8 @@ class Ingredient(Base):
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     name_normalized: Mapped[str] = mapped_column(String(200), nullable=False)
     # 多语言名(I18N-3): {"en": "Chicken breast (raw)", "zh": "鸡胸肉（生）"}。
-    # name 仍是规范名(唯一必填); 用户 / AI 新建的食材这里是 {}。
+    # name 仍是规范名(唯一必填); 用户新建的食材这里是 {};
+    # AI 新建的食材(F10)有 AI 给的中英名, 至少有 {生成语言: name}。
     # 显示时前端按界面语言挑, 没有就用 name。
     # JSONB 而非 name_zh 列: 加语言不改表; 搜索 / 排序 / AI 都能用上(前端字典做不到)。
     name_i18n: Mapped[dict[str, str]] = mapped_column(
