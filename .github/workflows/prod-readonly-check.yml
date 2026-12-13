@@ -4,17 +4,25 @@ name: Prod read-only check
 # 用机器自己的 DATABASE_URL(Fly secret), 连接串不经过 GitHub、不打印; 脚本事务为 READ ONLY。
 on:
   workflow_dispatch:
+    inputs:
+      check:
+        description: "要跑的只读脚本(app/ops 下的模块名)"
+        type: choice
+        default: check_hardening
+        options:
+          - check_hardening
+          - check_seed_names
 
 permissions:
   contents: read
 
 jobs:
-  seed-names:
+  readonly-check:
     runs-on: ubuntu-latest
     steps:
       - name: Set up flyctl
         uses: superfly/flyctl-actions/setup-flyctl@master
-      - name: Check seed ingredient names (read-only)
-        run: flyctl ssh console -a mealforge -C "python -m app.ops.check_seed_names"
+      - name: Run read-only check
+        run: flyctl ssh console -a mealforge -C "python -m app.ops.${{ inputs.check }}"
         env:
           FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
