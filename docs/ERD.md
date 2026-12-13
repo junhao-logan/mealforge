@@ -138,6 +138,8 @@ CREATE TABLE ingredients (
     name_normalized    VARCHAR(200) NOT NULL,         -- 全小写去空格,用于搜索
     name_i18n          JSONB NOT NULL DEFAULT '{}'     -- 多语言名 {"en": "...", "zh": "..."}(I18N-3, 迁移 c2d8f4a61b93)
                        CHECK (jsonb_typeof(name_i18n) = 'object'),
+    search_text        TEXT GENERATED ALWAYS AS (ingredient_search_text(name_normalized, name_i18n)) STORED,
+                                                       -- 搜索用:规范名+译名,小写去重换行拼接(D-P6, 迁移 d7e3a9f1c2b4)
     category           VARCHAR(50),                    -- 'vegetable' / 'meat' / 'dairy' / 'grain' / 'oil' / ...
     
     -- 营养（per 100g）—— nullable: 0 ≠ unknown,USDA 偶有缺值,用 NULL 表达"无数据"
@@ -162,6 +164,7 @@ CREATE TABLE ingredients (
 );
 
 CREATE INDEX idx_ingredients_name_normalized ON ingredients(name_normalized);
+CREATE INDEX idx_ingredients_search_trgm ON ingredients USING gin (search_text gin_trgm_ops);  -- D-P6, 需 pg_trgm
 CREATE INDEX idx_ingredients_category ON ingredients(category);
 CREATE INDEX idx_ingredients_source ON ingredients(source);
 CREATE UNIQUE INDEX idx_ingredients_usda_fdc_id ON ingredients(usda_fdc_id) WHERE usda_fdc_id IS NOT NULL;
@@ -175,6 +178,8 @@ CREATE UNIQUE INDEX idx_ingredients_usda_fdc_id ON ingredients(usda_fdc_id) WHER
 - `name_i18n`（I18N-3）：`name` 仍是规范名；译名表按语言码存，显示时前端按界面语言挑、没有就用 `name`。
   搜索 / AI 去重同时比对规范名与所有译名。内置种子由 manifest 的 `name_<语言码>` 列写入；用户自建食材为 `{}`。
   「别名」（同语言多个叫法）仍是 `IngredientAlias` 的职责，不塞进这里
+- `search_text`（D-P6）：数据库生成列（IMMUTABLE 函数 `ingredient_search_text`），应用从不写它；pg_trgm GIN 索引支持包含匹配和拼写容错。
+  名字之间用换行分隔，搜索词不会跨两个名字匹配；`'\n' || search_text` 里出现 `\n词` 即「某个名字以该词开头」，用于排序
 - `source='usda'` 全局共享，`source='user'` 私有（由 `created_by_user_id` 标识所有者）
 - `usda_fdc_id` 作幂等 seed 的 upsert key(`ON CONFLICT ... DO UPDATE`);partial unique index 允许多个用户自定义食材并存(均为 NULL)
 - 用户在 UI 输入"2 个鸡蛋"→ 后端换算存入 quantity_grams + 同时保留 input_amount/input_unit(D5=B)

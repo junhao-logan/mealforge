@@ -900,3 +900,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 新增 `docs/BENCHMARKS.md`（方法 + 结果）和 `docs/bench/baseline.json`（原始数据 + EXPLAIN）
 - 基线：搜索命中少时整表扫描约 175 ms（#21）；多个接口 p95 被 Python GC 拉高（新技术债 #24）；daily-summary 缓存只省约 2 ms
 - 决策 D-P5（本地合成数据 + 进程内真实应用，不测生产）
+
+## 2026-12-13 — 第 3 批 ②：pg_trgm 食材搜索
+
+- 迁移 `d7e3a9f1c2b4`：`pg_trgm`、函数 `ingredient_search_text`、生成列 `ingredients.search_text`、GIN 索引 `idx_ingredients_search_trgm`
+- 搜索改包含匹配 + 「完全相同 > 开头 > 包含」排序 + 搜不到时拼写容错（响应头 `X-Search-Mode: fuzzy`，CORS expose）
+- 前端：`searchIngredients()`，加库存 / 建菜谱两处搜索显示「相近结果」提示（en / zh）
+- 直连数据库 `plan_cache_mode=force_custom_plan`（对齐生产，修本地通用计划退化）
+- 基准：搜索最坏 p95 195 → 17 ms；技术债 #21 ✅，新增 #25
+- 测试 225 → 243
