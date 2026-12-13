@@ -916,3 +916,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/main.py`：lifespan 启动时 `gc.collect()` + `gc.freeze()`（D-P7）
 - 基准脚本进入 lifespan；库存预留 p95 79 → 22 ms、反向推荐 70 → 18 ms
 - 测试 243 → 245
+
+## 2026-12-13 — 第 3 批 ④：前端按路由拆包（第 3 批完成）
+
+- 页面懒加载（`src/pages/lazyPages.js`）+ `AppLayout` 内容区 Suspense；空闲时预取其余页面
+- `vite.config.js`：`codeSplitting.groups` 分 react / clerk / i18n / shared 四个稳定 chunk
+- `main.jsx`：`vite:preloadError` 自动刷新一次（防部署后旧标签页白屏）
+- 新增 `frontend/scripts/bundle-report.mjs`；登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB
+- 决策 D-F8

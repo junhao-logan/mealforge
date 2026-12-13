@@ -102,3 +102,28 @@ uv run python -m scripts.bench.run --label "说明" --out docs/bench/<名字>.js
 
 **解读**：p50 不变，变的是尾巴：p95 / p99 从 p50 的 4–7 倍收敛到 1.2–1.6 倍。原因见 D-P7：启动时加载的几十万个长期对象不再参与每次全量 GC。
 单独提高 GC 阈值（`gc.set_threshold`）也有类似效果，但会推迟真正垃圾的回收、增加内存峰值；`freeze` 只影响「永远不会成为垃圾」的那部分，副作用最小。
+
+## 前端产物体积
+
+```bash
+cd frontend
+VITE_CLERK_PUBLISHABLE_KEY=pk_test_占位 npx vite build --manifest
+node scripts/bundle-report.mjs --json ../docs/bench/<名字>.json
+```
+
+按 Vite 构建清单算「打开某个页面时首屏必须下载的 JS」（入口 + 静态依赖 + 该页面 chunk 及其依赖），gzip 用 level 9 近似 CDN（比 Vite 自己打印的 gzip 小约 1%）。不是浏览器实测：云端没有真实 Clerk key，登录后的页面跑不起来；但字节数是准确的。
+
+### 拆包（2026-12-13，D-F8）
+
+| 打开的页面 | 拆包前 (kB) | 拆包后 (kB) | gzip 前 → 后 |
+|---|---:|---:|---:|
+| 登录页（入口） | 605.2 | **438.9** | 180.4 → **138.5** |
+| 首页 Dashboard | 605.2 | 518.7 | 180.4 → 166.6 |
+| 库存 | 605.2 | 537.2 | 180.4 → 171.1 |
+| 营养 | 605.2 | 449.9 | 180.4 → 142.9 |
+| 账户 | 605.2 | 441.8 | 180.4 → 139.7 |
+| （全部 JS 合计） | 605.2 | 612.4 | 180.4 → 192.8 |
+
+**部署后回访用户要重新下载多少**（实验：只改 InventoryPage 一个 className，重新构建，数文件名变了的 JS）：拆包前 605.2 kB（gzip 180.4），拆包后 **30.2 kB（gzip 8.8），−95%**。react / clerk / i18n / shared 四个 chunk 文件名不变，浏览器直接用缓存。
+
+**解读**：登录页 −23%、首页 −8%，幅度不大，因为 React（229 kB）+ Clerk（91 kB）是所有页面的底座。真正的收益在缓存：持续部署的项目，回访用户每次更新只需下载改动的那一小块。全部 JS 合计略增 7 kB，是拆成多个文件的模块包装开销。原始数据：`docs/bench/frontend_baseline.json`、`docs/bench/frontend_split.json`。
