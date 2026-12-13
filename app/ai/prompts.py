@@ -118,7 +118,8 @@ def build_meal_plan_message(
         parts.append(
             "\n【现编新菜谱】: 可以给某些餐现编 new_recipe(与 recipe_variant_id 二选一)。"
             "配料优先用下面【可用食材】里的 ingredient_id(数量用该食材单位, 可小数如 0.8); "
-            "只有清单里确实没有的食材才用 new_name 新建, 并给 per100g 营养估算。"
+            "只有清单里确实没有的食材才用 new_name 新建, 并给 per100g 营养估算, "
+            "同时在 names 里给出它的英文名(en)和简体中文名(zh)。"
         )
         if ingredients:
             parts.append("\n【可用食材】(优先用其 ingredient_id):\n"

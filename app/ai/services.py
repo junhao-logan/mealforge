@@ -153,15 +153,39 @@ def _num(v):
     return None if v is None else Decimal(str(v))
 
 
-async def _dedupe_or_create_ingredient(db, user, name: str, per100g: dict | None) -> Ingredient:
+def new_ingredient_names(
+    name: str, names: dict[str, str] | None, language: str | None
+) -> dict[str, str]:
+    """AI 新食材的 name_i18n(F10): AI 给的各语言名 + 生成语言 → new_name。
+    生成语言那一项以 new_name 为准(它也是规范名, 两处显示一致)。
+    没有语言也没有译名 → {}(同旧行为)。"""
+    out = dict(names or {})
+    if language:
+        out[language] = name.strip()
+    return out
+
+
+async def _dedupe_or_create_ingredient(
+    db, user, name: str, per100g: dict | None,
+    *, language: str | None = None, names: dict[str, str] | None = None,
+) -> Ingredient:
     """新食材: 先按规范化名去重(全局或本人私有)。命中 → 复用(用库里准确营养);
     没有 → 新建(克本位 + AI 估算营养, source=ai_generated, private)。不 commit。
-    去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。规范名命中优先。"""
+    去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。
+    F10: AI 给的其他语言名也参与去重
+    (中文建过「小白菜」, 英文生成的 Bok choy 带着 zh=小白菜 也能命中)。
+    优先级: new_name 命中规范名 > 其他任何命中; 同级按 id。"""
     norm = normalize_name(name)
+    i18n = new_ingredient_names(name, names, language)
+    candidates = {norm} | {normalize_name(v) for v in i18n.values()}
     canonical_hit = Ingredient.name_normalized == norm
     ing = (await db.execute(
         select(Ingredient).where(
-            or_(canonical_hit, translated_name_equals(norm)), visible_to(user.id),
+            or_(
+                Ingredient.name_normalized.in_(candidates),
+                *(translated_name_equals(c) for c in sorted(candidates)),
+            ),
+            visible_to(user.id),
         ).order_by(canonical_hit.desc(), Ingredient.id).limit(1)
     )).scalar_one_or_none()
     if ing is not None:
@@ -169,7 +193,7 @@ async def _dedupe_or_create_ingredient(db, user, name: str, per100g: dict | None
 
     p = per100g or {}
     ing = Ingredient(
-        name=name.strip(), name_normalized=norm,
+        name=name.strip(), name_normalized=norm, name_i18n=i18n,
         source="ai_generated", visibility="private", created_by_user_id=user.id,
         default_unit="g", grams_per_unit=Decimal("1"),
         nutrition_basis_unit="g", nutrition_basis_amount=Decimal("100"),
@@ -183,9 +207,10 @@ async def _dedupe_or_create_ingredient(db, user, name: str, per100g: dict | None
     return ing
 
 
-async def persist_new_recipe(db, user, nr: dict) -> int:
+async def persist_new_recipe(db, user, nr: dict, *, language: str | None = None) -> int:
     """把一份 AI 现编菜谱落库(用户确认时) → 返回新 recipe_variant_id。
-    配料: ingredient_id 直接用; new_name 按名去重(命中复用, 否则新建)。不 commit。"""
+    配料: ingredient_id 直接用; new_name 按名去重(命中复用, 否则新建)。不 commit。
+    language = 草稿生成时的语言(F10), 新食材的 name_i18n 用它。"""
     resolved = []
     for ln in nr["ingredients"]:
         iid = ln.get("ingredient_id")
@@ -201,7 +226,9 @@ async def persist_new_recipe(db, user, nr: dict) -> int:
                 )
         else:
             ing = await _dedupe_or_create_ingredient(
-                db, user, ln["new_name"], ln.get("per100g"))
+                db, user, ln["new_name"], ln.get("per100g"),
+                language=language, names=ln.get("names"),
+            )
         amount = Decimal(str(ln["amount"]))
         unit = ing.nutrition_basis_unit or "g"
         resolved.append((ing, amount, unit))
@@ -510,4 +537,5 @@ async def generate_meal_plan(
         "days": days,
         "meals": meals,
         "entries": draft_entries,
+        "language": language,
     }

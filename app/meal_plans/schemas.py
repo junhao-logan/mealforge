@@ -153,6 +153,25 @@ class NewRecipeIngredient(BaseModel):
     new_name: str | None = Field(default=None, max_length=100)
     amount: Decimal = Field(gt=0, le=AMOUNT_MAX)   # 已有食材用其单位; 新食材用克
     per100g: dict | None = None                    # 仅新食材: AI 估每 100g 营养
+    # 仅新食材: 各语言的名字 {"en": "Bok choy", "zh": "小白菜"}(F10), 写进 name_i18n
+    names: dict[str, str] | None = None
+
+    @field_validator("names", mode="before")
+    @classmethod
+    def _clean_names(cls, v):
+        """AI 输出不可信: 丢掉不合规的项而不是报错(草稿响应也走这个模型, 报错 = 500)。
+        语言码 ≤ 10 字符、名字去空白后 1–100 字符、最多 8 种语言。"""
+        if not isinstance(v, dict):
+            return None
+        out = {}
+        for k, name in v.items():
+            if isinstance(k, str) and isinstance(name, str) and 0 < len(k) <= 10:
+                name = name.strip()
+                if 0 < len(name) <= 100:
+                    out[k] = name
+            if len(out) == 8:
+                break
+        return out or None
 
     @field_validator("new_name", mode="before")
     @classmethod
@@ -194,6 +213,8 @@ class MealPlanDraft(BaseModel):
     days: int
     meals: list[str]
     entries: list[MealPlanDraftEntry]
+    # 生成时的界面语言(F10): 前端确认时原样带回, 新食材的 name_i18n 用它, 不用确认那一刻的语言
+    language: str | None = None
 
 
 class MealPlanCommitEntry(BaseModel):
@@ -217,3 +238,5 @@ class MealPlanCommitRequest(BaseModel):
     target_plan_id: int | None = None
     start_date: date
     entries: list[MealPlanCommitEntry] = Field(min_length=1)
+    # 草稿生成时的语言(F10, 来自草稿的 language); 不给 = 新食材不记语言(旧客户端)
+    language: str | None = Field(default=None, max_length=10)

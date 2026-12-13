@@ -121,7 +121,9 @@ async def commit_meal_plan_draft(
     try:
         for e in payload.entries:
             if e.new_recipe is not None:
-                variant_id = await persist_new_recipe(db, user, e.new_recipe.model_dump())
+                variant_id = await persist_new_recipe(
+                    db, user, e.new_recipe.model_dump(), language=payload.language
+                )
             elif e.recipe_variant_id is not None:
                 variant_id = e.recipe_variant_id
             else:

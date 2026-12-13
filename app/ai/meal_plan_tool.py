@@ -63,6 +63,17 @@ SAVE_MEAL_PLAN_TOOL = {
                                                 "type": "string",
                                                 "description": "清单没有才用: 新食材名(按语言)",
                                             },
+                                            "names": {
+                                                "type": "object",
+                                                "description": (
+                                                    "仅新食材: 它在各语言里的名字(F10), "
+                                                    "en 和 zh 都给; 与 new_name 指同一种食材"
+                                                ),
+                                                "properties": {
+                                                    "en": {"type": "string"},
+                                                    "zh": {"type": "string"},
+                                                },
+                                            },
                                             "amount": {
                                                 "type": "number",
                                                 "description": "用量: 已有食材按其单位; 新食材按克",
