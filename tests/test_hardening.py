@@ -1,6 +1,6 @@
 # tests/test_hardening.py
 """第 1 批代码审查修复的回归测试: 可见性、输入校验、并发 / 精度、缓存失效等。"""
-from datetime import date, timedelta
+from datetime import timedelta
 from decimal import Decimal
 
 import pytest
@@ -11,6 +11,7 @@ from app.core.dates import today_in
 from app.inventory.services import deduct_for_entry, restock_for_entry
 from app.recipes.services import resolve_quantity
 from tests.factories import (
+    error_code,
     make_entry,
     make_ingredient,
     make_plan,
@@ -18,10 +19,11 @@ from tests.factories import (
     make_stock,
     make_user,
     make_variant,
+    utc_today,
 )
 
 ASYNC = pytest.mark.asyncio(loop_scope="session")
-TODAY = date.today()
+TODAY = utc_today()
 FUTURE = TODAY + timedelta(days=10)
 
 
@@ -42,6 +44,8 @@ async def test_recipe_cannot_use_others_private_ingredient(api_client):
             {"ingredient_id": secret.id, "input_amount": 10, "input_unit": "g"}]},
     })
     assert r.status_code == 404
+    assert error_code(r) == "ingredient.not_found"
+    assert r.json()["detail"]["params"] == {"id": secret.id}
 
 
 @ASYNC
@@ -63,6 +67,7 @@ async def test_shopping_cannot_use_others_private_or_missing_ingredient(api_clie
     r = await client.post(f"/shopping-lists/{sl.id}/items",
                           json={"ingredient_id": 987654321, "needed_grams": 5})
     assert r.status_code == 404                     # 以前在外键处 500
+    assert error_code(r) == "ingredient.not_found"
 
 
 @ASYNC
@@ -79,6 +84,7 @@ async def test_cannot_schedule_others_private_recipe(api_client):
         "recipe_variant_id": private_variant.id, "meal_type": "lunch",
         "scheduled_date": TODAY.isoformat()})
     assert r.status_code == 404
+    assert error_code(r) == "recipe_variant.not_found"
 
 
 # ---------- 输入校验: 以前会 500 的输入现在 422 ----------
@@ -120,6 +126,7 @@ async def test_entries_range_validated(api_client):
     r = await client.get("/meal-plans/entries",
                          params={"start": "2026-09-10", "end": "2026-09-01"})
     assert r.status_code == 422
+    assert error_code(r) == "validation.date_range_inverted"
 
 
 @ASYNC

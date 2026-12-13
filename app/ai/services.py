@@ -17,6 +17,7 @@ from app.ai.client import AiError, AiResult, generate_meal_plan_raw, generate_re
 from app.ai.models import AiGenerationLog
 from app.ai.prompts import build_meal_plan_message, build_user_message
 from app.core.config import get_settings
+from app.core.errors import AppError
 from app.ingredients.access import normalize_name, visible_to
 from app.ingredients.models import Ingredient
 from app.inventory.models import InventoryItem
@@ -180,7 +181,10 @@ async def persist_new_recipe(db, user, nr: dict) -> int:
                 select(Ingredient).where(Ingredient.id == iid, visible_to(user.id))
             )).scalar_one_or_none()
             if ing is None:
-                raise RecipeValidationError(f"配料引用了不存在的食材 id: {iid}")
+                raise AppError(
+                    400, "ai.draft_unknown_ingredient",
+                    f"Draft references unknown ingredient {iid}", id=iid,
+                )
         else:
             ing = await _dedupe_or_create_ingredient(
                 db, user, ln["new_name"], ln.get("per100g"))
@@ -261,7 +265,10 @@ async def generate_recipe(
         raise
 
 class EmptyRecipeCatalogError(Exception):
-    """没有可用菜谱做法, 无法排周计划。"""
+    """没有可用菜谱做法, 无法排周计划。code 是对外错误码(I18N-2), 区分两种原因。"""
+    def __init__(self, message: str, *, code: str):
+        super().__init__(message)
+        self.code = code
 
 
 async def _variant_catalog(db: AsyncSession, user_id) -> list[dict]:
@@ -414,9 +421,14 @@ async def generate_meal_plan(
 
     # 无已有做法 且 不允许现编(或现编但也没食材) → 无从生成
     if not catalog and not (allow_new and palette):
+        if not allow_new:
+            raise EmptyRecipeCatalogError(
+                "No usable recipes; allow AI to create new ones, or add recipes / stock first",
+                code="ai.no_recipes",
+            )
         raise EmptyRecipeCatalogError(
-            "没有可用菜谱; 换'允许 AI 新编'或先加点菜谱/库存" if not allow_new
-            else "库存里没有可用食材, 先加点库存或改用'允许采购'"
+            "No usable ingredients in stock; add stock or allow buying ingredients",
+            code="ai.no_stock_ingredients",
         )
 
     by_id = {c["variant_id"]: c for c in catalog}

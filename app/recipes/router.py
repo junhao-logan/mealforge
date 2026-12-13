@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -12,6 +12,7 @@ from app.ai.services import (
 )
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
+from app.core.errors import AppError
 from app.ingredients.access import ensure_visible_ingredients
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
 from app.recipes.schemas import (
@@ -116,10 +117,14 @@ async def generate_recipe_endpoint(
             goal=payload.goal, servings=payload.servings,
         )
     except EmptyInventoryError as e:
-        raise HTTPException(400, str(e)) from e
+        raise AppError(
+            400, "ai.empty_inventory", "Inventory is empty; cannot generate from stock"
+        ) from e
     except (AiError, RecipeValidationError) as e:
         # 上游 AI 失败或返回无效结果 —— 已记 failed 日志; 对客户端报 502
-        raise HTTPException(502, "AI 生成暂时不可用, 请稍后重试") from e
+        raise AppError(
+            502, "ai.unavailable", "AI generation is temporarily unavailable"
+        ) from e
 
 
 @router.get("", response_model=list[RecipeListItem])
@@ -171,5 +176,5 @@ async def get_recipe(
     if recipe is None or (
         recipe.visibility != "global" and recipe.created_by_user_id != user.id
     ):
-        raise HTTPException(404, f"菜谱 id={recipe_id} 不存在")
+        raise AppError(404, "recipe.not_found", f"Recipe {recipe_id} not found", id=recipe_id)
     return recipe

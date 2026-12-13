@@ -9,10 +9,10 @@ from __future__ import annotations
 
 from collections.abc import Iterable
 
-from fastapi import HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.ingredients.models import Ingredient
 
 
@@ -40,7 +40,9 @@ async def ensure_visible_ingredients(
     }
     missing = sorted(wanted - found.keys())
     if missing:
-        raise HTTPException(404, f"食材 id={missing[0]} 不存在")
+        raise AppError(
+            404, "ingredient.not_found", f"Ingredient {missing[0]} not found", id=missing[0]
+        )
     return found
 
 

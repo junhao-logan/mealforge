@@ -364,5 +364,65 @@
     "confirmBought": "确认已买",
     "errPurchaseAmount": "入库项需填实际购买量",
     "errPurchase": "标记购买失败"
+  },
+  "errors": {
+    "invalidInput": "输入不合法",
+    "invalidInputFields": "输入不合法：{{fields}}",
+    "auth": {
+      "invalid_token": "登录状态无效或已过期，请重新登录。",
+      "untrusted_party": "不允许从此站点登录。"
+    },
+    "validation": {
+      "date_range_inverted": "结束日期不能早于开始日期。",
+      "date_range_too_large": "日期范围过大（最多 {{max_days}} 天）。"
+    },
+    "ingredient": {
+      "not_found": "食材不存在（#{{id}}）。",
+      "unit_not_allowed": "{{name}} 只能用 {{allowed}} 计量，不能用 {{unit}}。",
+      "quantity_too_large": "{{name}} 的数量过大。"
+    },
+    "recipe": {
+      "not_found": "菜谱不存在（#{{id}}）。"
+    },
+    "recipe_variant": {
+      "not_found": "菜谱不存在（做法 #{{id}}）。"
+    },
+    "inventory": {
+      "item_not_found": "库存批次不存在（#{{id}}）。"
+    },
+    "meal_plan": {
+      "not_found": "计划不存在（#{{id}}）。",
+      "entry_not_found": "餐次不存在（#{{id}}）。",
+      "default_undeletable": "Quick Log 是默认计划，不能删除。",
+      "entry_source_required": "每顿饭需要选已有菜谱或新菜谱。",
+      "variants_not_visible": "部分菜谱已不可用：{{ids}}。"
+    },
+    "picks": {
+      "entry_completed": "这顿饭已完成，不能再改批次。",
+      "duplicate_batch": "同一批次被选了两次。",
+      "ingredient_not_in_meal": "这顿饭没有用到该食材。",
+      "batch_unavailable": "批次 #{{id}} 不能用于该食材。",
+      "batch_fully_reserved": "批次 #{{id}} 已被其他餐全部预留。"
+    },
+    "shopping_list": {
+      "not_found": "采购清单不存在（#{{id}}）。"
+    },
+    "shopping_item": {
+      "not_found": "采购项不存在（#{{id}}）。",
+      "already_purchased": "该项已标记为已购买。",
+      "amount_required": "请填写实际购买量，才能入库。"
+    },
+    "nutrition": {
+      "body_metrics_incomplete": "请先补全身体数据，缺少：{{fields}}。",
+      "goal_not_set": "尚未设置营养目标。"
+    },
+    "ai": {
+      "unavailable": "AI 生成暂时不可用，请稍后重试。",
+      "empty_inventory": "库存为空，请先在库存页添加食材。",
+      "no_recipes": "没有可用菜谱：换成「允许 AI 新编」，或先添加菜谱 / 库存。",
+      "no_stock_ingredients": "库存里没有可用食材：先添加库存，或改用「允许采购」。",
+      "draft_unknown_ingredient": "草稿用到的食材已不存在（#{{id}}），请重新生成。",
+      "draft_invalid": "草稿已失效，请重新生成。"
+    }
   }
 }

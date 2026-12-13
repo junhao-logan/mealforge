@@ -410,6 +410,36 @@
 
 ---
 
+## I18N 系列 — 国际化决策（Week 12）
+
+> 编号用 `I18N-n`，不接 I 系列的 I18 / I19（避免与 "i18n" 混淆）。
+
+### I18N-1 — 前端双语：key-based 翻译，UI 文案与用户数据分开 ✅ Week 12 实现（补记）
+
+- react-i18next + `en.json` / `zh.json`，默认英文，语言存 `localStorage(mf_lang)`；单位只改显示标签（存储值不动）；日期走 `toLocaleDateString`
+- **边界**：UI 文案翻译；用户自建食材名、AI 生成正文保持创建语言（不做机器翻译）。系统自带的数据（错误信息、内置食材）由 I18N-2 / I18N-3 处理
+- 详细过程见 PROGRESS §4
+
+### I18N-2 — 后端错误：结构化错误码，前端翻译 ✅ 2026-09-25 决策（第 2 批）· 2026-12-12 重新实现
+
+- **问题**：后端 37 处 `HTTPException` 写死文案（中文为主，手选批次 / 认证几处英文），AI 相关的 400 还把 `str(e)` 原样透传；前端 35 处 `e.message` 原样显示 → 英文界面冒中文、中文界面冒英文
+- **方案**：`AppError(status, code, message, **params)`（继承 `HTTPException`，`app/core/errors.py`），响应
+  `{"detail": {"code": "meal_plan.not_found", "message": "Meal plan 12 not found", "params": {"id": 12}}}`
+  - `message` 统一写英文：前端缺翻译时的兜底，也是日志 / curl 里看到的文案
+  - 前端只改 `api.js` 一处（`lib/apiErrors.js`）：`t('errors.<code>', params)`，缺翻译退回 `message`；35 个调用点不动
+  - 参数按语言加工后再插值：字段名 → 表单标签、单位 → 单位标签、列表用本语言写法（`Intl.ListFormat`，en「a, b, and c」/ zh「a、b和c」）；食材名暂用规范名，I18N-3 上线后换译名
+  - Pydantic 422 保持 FastAPI 原格式（数组），前端统一显示「输入不合法：字段」
+  - `ApiError` 增加 `code` / `params`，需要分支的地方按错误码判断（比按状态码精确：同是 400 可能是不同原因）。两个 AI 弹窗已改按码分支；`EmptyRecipeCatalogError` 带码区分「无可用菜谱」与「库存无食材」
+  - 认证 401（验签失败 / azp 不符）也给码 —— WSL 时钟漂移时用户看到的就是 `auth.invalid_token`
+- **契约保障**：`ERROR_CODES` 唯一登记处（未登记的码构造时直接报错）；`tests/test_error_codes.py` 核对 ①每个码在 en / zh 都有翻译 ②源码里写的码都已登记、登记的码都有人用（静态扫描，覆盖没被测试走到的分支）③两份 locale 键集合完全一致
+- **params 经 `jsonable_encoder`**：FastAPI 的 HTTPException 处理器直接 json 序列化 detail，Decimal / date 参数不转会让错误响应变 500
+- **备选（否决）**：后端读 `Accept-Language` 服务端翻译 —— 翻译分成前端 json + 后端 .po 两套、易不同步；后端变得与语言相关（缓存 key 也可能要按语言拆）
+- **扩展性**：加一种语言 = 加一份 locale 文件，后端零改动；加一个错误 = 登记码 + 两份翻译（测试会逼着补齐）
+- **规模**：32 个码、38 个 `AppError` 抛出点
+- **未覆盖（接受）**：FastAPI 自带的 403 `Not authenticated`（请求没带 token）、404 `Not Found`（路由不存在）仍是英文字符串 —— 正常使用不会出现
+
+---
+
 ## AI 系列 — AI 生成决策（Week 7+）
 
 ### D-AI1 — AI 菜谱生成：grounding + 结构化输出 ✅ Week 7 实现
@@ -582,14 +612,14 @@
 | 10 | ~~`.env.example` 缺 4 个 config 项（CORS 一项 + Gemini 三项）~~ | Week 7、Week 10 | ✅ 2026-08-13（DEP8） |
 | 11 | ~~`create_async_engine` 无 `connect_args`，接 Neon 需加 `statement_cache_size=0`~~ | DEP3 | ✅ Week 11 Step 2 |
 | 12 | ~~全仓 lint 欠账（CI 仅覆盖 shopping/ingredients/recipes/ai/meal_plans/tests）~~ | Week 7+ | ✅ 2026-09-24（DEP10：ruff 全仓清零 + 前端 eslint 0 error，均进 CI） |
-| 13 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除 |
-| 14 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
-| 15 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
 | 13 | 缓存失效第二版：variant 营养变更 → 反查受影响天精准失效 | D-P2 | ⏳ 低（TTL 兜底中） |
 | 14 | ~~README 严重过期：写"Week 4 of 12"，技术栈误列 TypeScript / Celery / Claude API~~ | Week 1 | ✅ Week 11 Step 10 重写（成品定位，真实技术栈，删坏 badge） |
 | 15 | `VITE_API_URL` 缺失时静默退回 `http://127.0.0.1:8000`，生产构建应直接失败 | DEP4 | ⏳ 低（Step 6 已在 Cloudflare 配好该变量规避；代码层加固待后续迭代） |
 | 16 | ~~`frontend/` 无 `.env.example`（构建期变量无清单）~~ | DEP8 | ✅ 2026-08-14 |
 | 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ Week 11 Step 6（一行） |
+| 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ⏳ 换 React Query / Suspense 取数时一并消除（原误编为 #13，第 2 批更正） |
+| 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
+| 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
 
 ---
 
@@ -625,6 +655,9 @@
 - **中文标点混入代码**：全角顿号 `、` 等会导致 `SyntaxError: invalid character`，
   粘贴后扫一眼行尾
 - **测试脚本不要硬编码会被删除的 id**：应在脚本内先创建再操作，保证可重复运行
+- **测试里的「今天」要和服务器一致**：API 不带 `X-Timezone` 时按 UTC 算今天；测试用 `date.today()`（本机时区）
+  在纽约晚 8 点后会差一天 → 预留 / 手选测试时对时错。测试统一用 `tests/factories.utc_today()`（= `today_in(None)`），
+  服务层 `today=None` 的兜底也从 `date.today()` 改为 `today_in(None)`（第 2 批修复）
 
 
 ---

@@ -364,5 +364,65 @@
     "confirmBought": "Confirm bought",
     "errPurchaseAmount": "Restocked items need an actual purchase amount",
     "errPurchase": "Failed to mark as bought"
+  },
+  "errors": {
+    "invalidInput": "Invalid input",
+    "invalidInputFields": "Invalid input: {{fields}}",
+    "auth": {
+      "invalid_token": "Your session is invalid or has expired. Please sign in again.",
+      "untrusted_party": "This sign-in isn't allowed from this site."
+    },
+    "validation": {
+      "date_range_inverted": "The end date can't be before the start date.",
+      "date_range_too_large": "Date range is too large (max {{max_days}} days)."
+    },
+    "ingredient": {
+      "not_found": "Food not found (#{{id}}).",
+      "unit_not_allowed": "{{name}} can only be measured in {{allowed}}, not {{unit}}.",
+      "quantity_too_large": "The amount of {{name}} is too large."
+    },
+    "recipe": {
+      "not_found": "Recipe not found (#{{id}})."
+    },
+    "recipe_variant": {
+      "not_found": "Recipe not found (variant #{{id}})."
+    },
+    "inventory": {
+      "item_not_found": "Stock batch not found (#{{id}})."
+    },
+    "meal_plan": {
+      "not_found": "Meal plan not found (#{{id}}).",
+      "entry_not_found": "Meal not found (#{{id}}).",
+      "default_undeletable": "Quick Log is the default plan and can't be deleted.",
+      "entry_source_required": "Each meal needs an existing recipe or a new one.",
+      "variants_not_visible": "Some recipes are no longer available: {{ids}}."
+    },
+    "picks": {
+      "entry_completed": "This meal is already done; its batches can't be changed.",
+      "duplicate_batch": "The same batch was selected twice.",
+      "ingredient_not_in_meal": "This meal doesn't use that food.",
+      "batch_unavailable": "Batch #{{id}} can't be used for this food.",
+      "batch_fully_reserved": "Batch #{{id}} is fully reserved by other meals."
+    },
+    "shopping_list": {
+      "not_found": "Shopping list not found (#{{id}})."
+    },
+    "shopping_item": {
+      "not_found": "Shopping item not found (#{{id}}).",
+      "already_purchased": "This item is already marked as bought.",
+      "amount_required": "Enter the amount you bought so it can be added to stock."
+    },
+    "nutrition": {
+      "body_metrics_incomplete": "Complete your body metrics first. Missing: {{fields}}.",
+      "goal_not_set": "You haven't set a nutrition goal yet."
+    },
+    "ai": {
+      "unavailable": "AI generation is temporarily unavailable, please try again later.",
+      "empty_inventory": "Your stock is empty. Add ingredients on the Inventory page first.",
+      "no_recipes": "No recipes available. Allow AI to create new recipes, or add recipes / stock first.",
+      "no_stock_ingredients": "No usable ingredients in stock. Add stock or allow buying ingredients.",
+      "draft_unknown_ingredient": "The draft uses a food that no longer exists (#{{id}}). Please regenerate.",
+      "draft_invalid": "The draft is no longer valid. Please regenerate."
+    }
   }
 }

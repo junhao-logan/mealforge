@@ -3,10 +3,10 @@ from __future__ import annotations
 from datetime import UTC
 from decimal import Decimal
 
-from fastapi import HTTPException
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.errors import AppError
 from app.ingredients.models import Ingredient
 from app.inventory.models import InventoryItem
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
@@ -34,12 +34,11 @@ def resolve_quantity(
         return _within_limit(ingredient, input_amount)
     if canonical in ("g", "ml") and input_unit == ingredient.default_unit:
         return _within_limit(ingredient, input_amount * ingredient.grams_per_unit)
-    raise HTTPException(
-        status_code=422,
-        detail=(
-            f"食材 '{ingredient.name}' 只支持单位 {ingredient.allowed_units}, "
-            f"收到 '{input_unit}'"
-        ),
+    raise AppError(
+        422, "ingredient.unit_not_allowed",
+        f"Ingredient '{ingredient.name}' only supports units {ingredient.allowed_units}, "
+        f"got '{input_unit}'",
+        name=ingredient.name, unit=input_unit, allowed=list(ingredient.allowed_units),
     )
 
 
@@ -50,7 +49,11 @@ QUANTITY_MAX = Decimal("999999")
 
 def _within_limit(ingredient: Ingredient, quantity: Decimal) -> Decimal:
     if quantity > QUANTITY_MAX:
-        raise HTTPException(422, f"食材 '{ingredient.name}' 的数量过大")
+        raise AppError(
+            422, "ingredient.quantity_too_large",
+            f"Quantity too large for ingredient '{ingredient.name}'",
+            name=ingredient.name,
+        )
     return quantity
 
 

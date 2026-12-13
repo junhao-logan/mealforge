@@ -64,8 +64,9 @@ export function GenerateMealPlanDialog({ defaultStart, plans = [], activePlanId 
             reset()
             setOpen(false)
         } catch (e) {
-            if (e.status === 400) setError(e.message || t('mealPlans.errNoRecipes'))
-            else if (e.status === 502) setError(t('recipes.errAiDown'))
+            // 按错误码分支(I18N-2): 无可用菜谱 / 库存无食材 → 翻译后的原因; AI 失败 → 稍后重试
+            if (e.code === 'ai.no_recipes') setError(t('mealPlans.errNoRecipes'))
+            else if (e.code === 'ai.unavailable') setError(t('recipes.errAiDown'))
             else setError(e.message || t('recipes.errGenerate'))
         } finally {
             setBusy(false)

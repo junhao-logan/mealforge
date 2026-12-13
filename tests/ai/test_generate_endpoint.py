@@ -3,7 +3,7 @@ import pytest
 
 import app.ai.services as svc
 from app.ai.client import AiError, AiResult
-from tests.factories import make_ingredient, make_stock
+from tests.factories import error_code, make_ingredient, make_stock
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -41,6 +41,7 @@ async def test_generate_endpoint_empty_inventory_400(api_client, monkeypatch):
 
     resp = await client.post("/recipes/generate", json={})
     assert resp.status_code == 400
+    assert error_code(resp) == "ai.empty_inventory"
 
 
 async def test_generate_endpoint_ai_failure_502(api_client, monkeypatch):
@@ -54,3 +55,4 @@ async def test_generate_endpoint_ai_failure_502(api_client, monkeypatch):
 
     resp = await client.post("/recipes/generate", json={})
     assert resp.status_code == 502
+    assert error_code(resp) == "ai.unavailable"

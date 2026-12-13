@@ -4,6 +4,7 @@ from datetime import date, timedelta
 import pytest
 
 from tests.factories import (
+    error_code,
     make_entry,
     make_ingredient,
     make_plan,
@@ -53,6 +54,7 @@ async def test_purchase_guard_missing_amount(api_client):
         f"/shopping-lists/{sl.id}/items/{item.id}/purchase", json={}
     )
     assert resp.status_code == 422
+    assert error_code(resp) == "shopping_item.amount_required"
 
 
 async def test_purchase_guard_double_purchase(api_client):
@@ -72,6 +74,7 @@ async def test_purchase_guard_double_purchase(api_client):
         json={"purchased_amount": 300},
     )
     assert r2.status_code == 400
+    assert error_code(r2) == "shopping_item.already_purchased"
 
 
 async def test_ownership_returns_404(api_client):
@@ -85,6 +88,7 @@ async def test_ownership_returns_404(api_client):
 
     resp = await client.get(f"/shopping-lists/{other_list.id}")
     assert resp.status_code == 404
+    assert error_code(resp) == "shopping_list.not_found"
 
 
 async def test_add_manual_item_endpoint(api_client):

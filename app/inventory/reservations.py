@@ -20,6 +20,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dates import today_in
 from app.ingredients.access import ingredient_briefs
 from app.inventory.models import EntryBatchPick, InventoryItem
 from app.meal_plans.models import MealPlan, MealPlanEntry
@@ -69,7 +70,7 @@ async def compute_reservations(
       · 手选校验(该餐自己的占用不算"已被预留")
       · 完成扣减时取「其他餐次的手选硬预留」
     """
-    today = today or date.today()
+    today = today or today_in(None)
 
     # ── 1. 今天及以后、未完成的餐次(带计划名 / 菜名) ──
     stmt = (

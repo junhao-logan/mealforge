@@ -6,6 +6,8 @@
 """
 import pytest
 
+from tests.factories import error_code
+
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
 
@@ -34,6 +36,7 @@ async def test_cannot_delete_default_plan(api_client):
 
     resp = await client.delete(f"/meal-plans/{default_id}")
     assert resp.status_code == 400, resp.text
+    assert error_code(resp) == "meal_plan.default_undeletable"
 
     still = [p["id"] for p in (await client.get("/meal-plans")).json()]
     assert default_id in still       # 没被删掉

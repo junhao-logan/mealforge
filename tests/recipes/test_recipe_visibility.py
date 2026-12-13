@@ -4,7 +4,7 @@ from sqlalchemy import select
 
 from app.recipes.models import Recipe
 from app.users.models import User
-from tests.factories import make_ingredient, make_recipe
+from tests.factories import error_code, make_ingredient, make_recipe
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -52,6 +52,7 @@ async def test_get_others_private_404(api_client):
     r = await make_recipe(db, "secret", visibility="private", created_by=other.id)
     resp = await client.get(f"/recipes/{r.id}")
     assert resp.status_code == 404
+    assert error_code(resp) == "recipe.not_found"
 
 
 async def test_create_sets_private_owner_source(api_client):

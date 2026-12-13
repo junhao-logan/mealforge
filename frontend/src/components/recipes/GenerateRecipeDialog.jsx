@@ -50,10 +50,10 @@ export function GenerateRecipeDialog({ onGenerated }) {
             setOpen(false)
             onGenerated?.(created)   // 通知父组件(切到我的菜谱 + 刷新)
         } catch (e) {
-            // 后端: 空库存 400, AI 失败 502
-            if (e.status === 400) {
+            // 按错误码分支(I18N-2): 空库存给出去库存页的提示; AI 失败 502
+            if (e.code === 'ai.empty_inventory') {
                 setError(t('recipes.errEmptyStock'))
-            } else if (e.status === 502) {
+            } else if (e.code === 'ai.unavailable') {
                 setError(t('recipes.errAiDown'))
             } else {
                 setError(e.message || t('recipes.errGenerate'))

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dates import today_in
 from app.meal_plans.models import MealPlan
 
 if TYPE_CHECKING:  # 仅类型标注, 不产生运行时 import(避免耦合/环)
@@ -46,7 +47,7 @@ async def get_or_create_default_plan(
     )).scalar_one_or_none()
 
     if plan is None:
-        today = today or date.today()
+        today = today or today_in(None)
         plan = MealPlan(
             user_id=user_id, name="My Log", plan_type="default",
             start_date=today, end_date=today, is_template=False,

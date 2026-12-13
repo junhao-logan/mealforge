@@ -1,7 +1,7 @@
 # app/shopping/router.py
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -9,6 +9,7 @@ from sqlalchemy.orm import selectinload
 from app.auth.dependencies import get_current_user
 from app.core.database import get_db
 from app.core.dates import get_today
+from app.core.errors import AppError
 from app.ingredients.access import ingredient_briefs
 from app.meal_plans.models import MealPlan
 from app.shopping.models import ShoppingList, ShoppingListItem
@@ -64,7 +65,9 @@ async def _get_owned_list(
         stmt = stmt.options(selectinload(ShoppingList.items))
     sl = (await db.execute(stmt)).scalar_one_or_none()
     if sl is None or sl.user_id != user.id:
-        raise HTTPException(404, f"采购清单 id={list_id} 不存在")
+        raise AppError(
+            404, "shopping_list.not_found", f"Shopping list {list_id} not found", id=list_id
+        )
     return sl
 
 
@@ -83,12 +86,18 @@ async def create_shopping_list(
             select(MealPlan).where(MealPlan.id == payload.source_meal_plan_id)
         )).scalar_one_or_none()
         if plan is None or plan.user_id != user.id:
-            raise HTTPException(404, f"计划 id={payload.source_meal_plan_id} 不存在")
+            raise AppError(
+                404, "meal_plan.not_found",
+                f"Meal plan {payload.source_meal_plan_id} not found",
+                id=payload.source_meal_plan_id,
+            )
         start = start or plan.start_date
         end = end or plan.end_date
     # 计划推导 + 显式日期混用时可能倒挂(如只给了晚于计划结束的 start), 否则撞 DB CHECK → 500
     if end < start:
-        raise HTTPException(422, "end_date 不能早于 start_date")
+        raise AppError(
+            422, "validation.date_range_inverted", "end_date must not be before start_date"
+        )
 
     sl = await generate_shopping_list(
         db, user.id, start, end,
@@ -129,7 +138,9 @@ async def inventory_preview(
     if end_date is None:
         end_date = start_date + timedelta(days=6)
     if end_date < start_date:
-        raise HTTPException(422, "end_date 不能早于 start_date")
+        raise AppError(
+            422, "validation.date_range_inverted", "end_date must not be before start_date"
+        )
     return await compute_preview(db, user.id, start_date, end_date, today=today)
 
 
@@ -174,7 +185,9 @@ async def _get_owned_item(
     sl = await _get_owned_list(db, list_id, user)
     item = await db.get(ShoppingListItem, item_id)
     if item is None or item.shopping_list_id != sl.id:
-        raise HTTPException(404, f"采购项 id={item_id} 不存在")
+        raise AppError(
+            404, "shopping_item.not_found", f"Shopping item {item_id} not found", id=item_id
+        )
     return item
 
 
@@ -207,11 +220,14 @@ async def purchase_item(
     """打勾购买 → 入库项回流建批次(I9)。"""
     item = await _get_owned_item(db, list_id, item_id, user)
     if item.is_purchased:
-        raise HTTPException(400, "该采购项已购买")
+        raise AppError(400, "shopping_item.already_purchased", "Item already purchased")
     # 入库项(关联了食材)必须填实际购买量, 否则无法建批次; 纯文本项(如厨房纸)不入库, 不用填
     needs_amount = item.add_to_inventory and item.ingredient_id is not None
     if needs_amount and payload.purchased_amount is None:
-        raise HTTPException(422, "入库项需填 purchased_amount(实际购买量)")
+        raise AppError(
+            422, "shopping_item.amount_required",
+            "purchased_amount is required for items added to inventory",
+        )
 
     await mark_item_purchased(
         db, item, user.id,

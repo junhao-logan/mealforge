@@ -8,6 +8,7 @@ from decimal import Decimal
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.dates import today_in
 from app.ingredients.access import ensure_visible_ingredients, ingredient_briefs
 from app.inventory.models import InventoryItem
 from app.inventory.schemas import InventoryItemCreate
@@ -62,7 +63,7 @@ async def _demand_and_stock(
     # ── 当前可用库存按食材聚合(净值, 不需批次/FEFO) ──
     # A4.1: 已过期批次不算「有」—— 与库存预留(I14)口径一致: 自动分配不用过期批次,
     # 所以库存页提示缺的, 采购这边也会让买
-    today = today or date.today()
+    today = today or today_in(None)
     stock_stmt = (
         select(InventoryItem.ingredient_id, func.sum(InventoryItem.quantity_grams))
         .where(
@@ -340,7 +341,7 @@ async def mark_item_purchased(
                 ingredient_id=item.ingredient_id,
                 input_amount=purchased_amount,
                 input_unit=purchased_unit,
-                purchased_at=today or date.today(),
+                purchased_at=today or today_in(None),
                 location=location,
                 expires_at=expires_at,
             ),

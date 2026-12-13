@@ -13,12 +13,14 @@ from app.inventory.models import EntryBatchPick
 from app.inventory.reservations import compute_reservations
 from app.inventory.services import deduct_for_entry
 from tests.factories import (
+    error_code,
     make_entry,
     make_ingredient,
     make_plan,
     make_stock,
     make_user,
     make_variant,
+    utc_today,
 )
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -300,7 +302,7 @@ async def test_deduct_merges_duplicate_ingredient_lines(db):
 # ---------- HTTP ----------
 
 async def _api_setup(session, user):
-    today = date.today()
+    today = utc_today()
     egg = await make_ingredient(session, "egg_api")
     salt = await make_ingredient(session, "salt_api")
     soon = await make_stock(session, user, egg, 50, expires_at=today + timedelta(days=3))
@@ -354,6 +356,8 @@ async def test_api_rejects_batch_fully_reserved_by_others(api_client):
         json={"ingredient_id": egg.id, "inventory_item_ids": [soon.id]},
     )
     assert r.status_code == 400
+    assert error_code(r) == "picks.batch_fully_reserved"
+    assert r.json()["detail"]["params"] == {"id": soon.id}
 
 
 async def test_api_rejects_wrong_ingredient_or_foreign_batch(api_client):
@@ -361,14 +365,16 @@ async def test_api_rejects_wrong_ingredient_or_foreign_batch(api_client):
     egg, salt, _, _, plan, first, _ = await _api_setup(session, user)
     other = await make_user(session, clerk="someone_else")
     foreign = await make_stock(
-        session, other, egg, 100, expires_at=date.today() + timedelta(days=5)
+        session, other, egg, 100, expires_at=utc_today() + timedelta(days=5)
     )
     url = f"/meal-plans/{plan.id}/entries/{first.id}/picks"
 
     r = await client.put(url, json={"ingredient_id": salt.id, "inventory_item_ids": []})
     assert r.status_code == 400          # 这顿饭不用盐
+    assert error_code(r) == "picks.ingredient_not_in_meal"
     r = await client.put(url, json={"ingredient_id": egg.id, "inventory_item_ids": [foreign.id]})
     assert r.status_code == 400          # 别人的批次
+    assert error_code(r) == "picks.batch_unavailable"
 
 
 async def test_api_cannot_pick_for_completed_meal(api_client):
@@ -382,3 +388,4 @@ async def test_api_cannot_pick_for_completed_meal(api_client):
         json={"ingredient_id": egg.id, "inventory_item_ids": [later.id]},
     )
     assert r.status_code == 400
+    assert error_code(r) == "picks.entry_completed"
