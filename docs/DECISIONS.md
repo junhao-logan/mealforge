@@ -125,6 +125,17 @@
 `reason`/`source_entry_id`、去掉 `shortage_grams`/`transaction_type`/`related_meal_log_id`）。
 架构原则第 3 条措辞修正；Decision 2 / Decision 6 保留原文并追加修订说明。
 
+### 2026-12-13（代码审查遗留 F2 / F3 / F4）
+
+**6. 默认计划（Quick Log）「每个用户一条」由应用保证 → DB 部分唯一索引兜底 ✅**
+
+原来 `get_or_create_default_plan` 先查后建，并发首请求会建出两条（技术债 #19）。
+- **决定**：迁移 `a4c7e2b9d1f0` 加 `uq_meal_plans_user_default ON meal_plans(user_id) WHERE plan_type = 'default'`；应用层 `INSERT … ON CONFLICT (user_id) WHERE plan_type = 'default' DO NOTHING`，然后再查一次。后到的事务会等先到的提交，DO NOTHING 后查到先到那条。
+- **为什么 ON CONFLICT 而不是捕获 IntegrityError**：唯一冲突会让整个事务进入失败状态，调用方（quick-log 会在同一事务里继续建 entry）只能用 savepoint 包住再重试；ON CONFLICT 不抛错，调用方无感。
+- **备选**：应用层锁 / `SELECT … FOR UPDATE`（行还不存在，锁不住；要锁就得锁用户行，所有默认计划请求串行化）；Redis 分布式锁（多一个依赖，Redis 挂了就失效，还是要 DB 兜底）；建用户时同步建默认计划（历史用户仍需兜底，且 JIT 建用户本身也有同样的并发问题）。
+- **注意**：部分索引谓词必须写成字面量。绑定成参数时，Postgres 对同一语句改用通用计划后无法证明谓词匹配，报「no unique constraint matching ON CONFLICT」。
+- **上线前核实**：线上只读诊断（`app/ops/check_hardening.py`）确认无重复数据，否则建索引会失败、部署卡住。线上数据量小，普通 `CREATE INDEX`（不用 `CONCURRENTLY`，保持迁移在事务内）。
+
 ---
 
 ## I 系列 — 库存与采购决策（Week 5+）
@@ -672,7 +683,7 @@
 | 16 | ~~`frontend/` 无 `.env.example`（构建期变量无清单）~~ | DEP8 | ✅ 2026-08-14 |
 | 17 | `frontend/index.html` 的 `<title>` 仍为脚手架默认值 `frontend` | Week 10 | ⏳ 待做（一行） |
 | 18 | 前端取数用「useEffect 里调 reload()」，React Compiler 规则 `set-state-in-effect` 报 12 处（已降为 warn） | 2026-09-24 | ✅ 2026-12-13 换成 React Query 取数，12 处清零，规则恢复为 error（D-F9；原误编为 #13，第 2 批更正） |
-| 19 | 默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错 | 2026-09-24 审查 | ⏳ 需部分唯一索引迁移（先确认线上无重复） |
+| 19 | ~~默认计划（Quick Log）无唯一约束，并发首请求可能建出两条 → 之后 `scalar_one_or_none` 报错~~ | 2026-09-24 审查 | ✅ 2026-12-13（部分唯一索引 `a4c7e2b9d1f0` + `ON CONFLICT DO NOTHING`，见修订 2026-12-13 第 6 条） |
 | 20 | `alembic/env.py` 未复用 `_build_connect_args`；若迁移走 Neon pooled 地址会缺 SSL / statement cache 设置 | 2026-09-24 审查 | ⏳ 核实 release_command 实际用的 URL |
 | 21 | ~~食材搜索 `规范名 LIKE … OR EXISTS(译名)` 无法走索引（整表扫描，每行跑 `jsonb_each_text`）~~ | I18N-3 | ✅ 2026-12-13（D-P6：生成列 + pg_trgm，最坏 p95 195 → 17 ms） |
 | 22 | 中文按库排序规则排（取决于库的 collation，通常是码位序），不是拼音序 | I18N-3 | ⏳ 低：需要时对排序键用 ICU 排序规则（`COLLATE "zh-x-icu"`，先确认 Neon 可用） |

@@ -20,10 +20,11 @@
 - **A8 采购去重完成**：引入「在途量」，跨清单 / 重算 / 缺口页加入都不再重复采购。原始 8 条需求除 A7（缺描述）外全部完成。
 - **第 1 批（代码审查 + 工程清理）完成**：修 3 类安全 / 正确性问题、CI 补 lint / 迁移校验 / 前端门禁、前后端 lint 清零。
 - **第 2 批（i18n 收尾）完成**：后端错误全部改错误码、前端按界面语言翻译；内置食材中英双语（JSONB，可扩展任意语言），搜索 / 排序 / AI 都认译名。
-- **后端测试**：245 passed（覆盖率 83%）。
+- **后端测试**：248 passed（覆盖率 83%）。
 - **第 3 批（性能与简历数据）进行中**：① 测速脚本 + 基线 ✅（`docs/BENCHMARKS.md`）、② pg_trgm 搜索 ✅（包含匹配 + 拼写容错，最坏 p95 195 → 17 ms）、③ GC 尾延迟 ✅（`gc.freeze()`，p95 79 → 22 ms；原定的缓存失效第二版暂无触发点，只记设计，见技术债 #13）、④ 前端拆包 ✅（登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB）—— **第 3 批完成**
 - **前端数据缓存完成**（D-F9）：React Query，回到看过的页面直接显示缓存、后台刷新，不再每次闪「加载中」；前端 lint 0 警告。
-- **下一步**：待定（见 `BACKLOG.md`）。
+- **生产稳健性小修进行中**（BACKLOG F2 / F3 / F4）：线上只读诊断 ✅、F2 默认计划唯一约束 ✅；F4 迁移连接、F3 生产 azp 强制校验待做。
+- **下一步**：F4 → F3（F3 需先在 Fly 设好 `CLERK_AUTHORIZED_PARTIES_RAW`）。
 
 ---
 
@@ -166,6 +167,14 @@
 - **数据**：回到看过的页面，挡住显示的请求 1–3 个 → 0 个；代价是首屏 JS +34 kB（gzip +10 kB）。
 - **技术债 #18 ✅**：`set-state-in-effect` 12 处 → 0，规则恢复为 error。
 - **简历素材**：「引入 React Query 做 stale-while-revalidate 缓存，回访页面的阻塞请求从 1–3 个降到 0；写操作统一失效，避免数据耦合下的脏缓存；顺带清掉 12 处 React Compiler lint 警告」。
+
+### 19. 生产稳健性：线上只读诊断 + 默认计划唯一约束（F2，见 DECISIONS 修订 2026-12-13 第 6 条）
+- **诊断**：`app/ops/check_hardening.py`，由「Prod read-only check」工作流手动触发（新增下拉选择要跑的脚本）。线上结果：2 个用户、无重复 Quick Log；`APP_ENV=production` 但 azp 白名单为空（F3）；`DATABASE_URL` 是 Neon pooled 地址（F4）。
+- **F2 问题**：默认计划「先查后建」，同一用户两个首请求并发时都查到「没有」，各建一条；之后按单条取报 500。
+- **实现**：迁移 `a4c7e2b9d1f0` 加部分唯一索引 `uq_meal_plans_user_default ON meal_plans(user_id) WHERE plan_type = 'default'`；`get_or_create_default_plan` 改为 `INSERT … ON CONFLICT DO NOTHING` 后再查，后到的事务等先到的提交，拿到同一条，不抛错。
+- **踩坑**：`ON CONFLICT` 的部分索引谓词如果写成绑定参数（`plan_type = $1`），单测能过、全量跑就报「no unique constraint matching ON CONFLICT」：同一条语句执行 5 次后 Postgres 改用通用计划，看不到参数值，无法证明它匹配部分索引。改成字面量 `text("plan_type = 'default'")`。
+- **测试**：+3（DB 拒绝第二条默认计划、普通计划不受限、两条真实连接并发首请求只建一条）；并发测试在旧代码上失败（IntegrityError），新代码通过。245 → 248。技术债 #19 ✅。
+- **简历素材**：「用部分唯一索引 + `INSERT … ON CONFLICT DO NOTHING` 修复 get-or-create 竞态，由数据库保证不变量，不加应用锁；用两条真实连接写了可复现的并发测试」。
 
 ### 协作 / 环境踩坑
 - **交付方式**：完整文件打 zip。只改前端的从 `frontend/` 解压（`cp /mnt/c/Users/*/Downloads/xxx.zip ~/projects/mealforge/frontend/`）；前后端都改的从仓库根解压（`~/projects/mealforge/`）。

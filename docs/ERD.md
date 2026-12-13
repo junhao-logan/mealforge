@@ -343,6 +343,8 @@ CREATE TABLE meal_plans (
 
 CREATE INDEX idx_meal_plans_user_dates ON meal_plans(user_id, start_date, end_date);
 CREATE INDEX idx_meal_plans_template ON meal_plans(user_id, is_template) WHERE is_template = TRUE;
+-- 每个用户最多一个默认计划(Quick Log), 2026-12-13 a4c7e2b9d1f0
+CREATE UNIQUE INDEX uq_meal_plans_user_default ON meal_plans(user_id) WHERE plan_type = 'default';
 ```
 
 **关键设计**：
@@ -693,6 +695,7 @@ CREATE INDEX idx_ai_logs_cost ON ai_generation_logs(user_id, created_at) WHERE s
 |---|---|---|
 | 按用户 + 日期范围查计划 | `idx_meal_plans_user_dates` | `meal_plans` |
 | 按 is_template 筛模板 | `idx_meal_plans_template` | `meal_plans` |
+| 每用户唯一默认计划（并发 get-or-create 兜底） | `uq_meal_plans_user_default` | `meal_plans` |
 | 按计划 + 日期查餐次 | `idx_meal_plan_entries_plan_date` | `meal_plan_entries` |
 | 按完成状态筛餐次 | `idx_meal_plan_entries_completed` | `meal_plan_entries` |
 | 按 variant 反查餐次 | `idx_meal_plan_entries_variant` | `meal_plan_entries` |

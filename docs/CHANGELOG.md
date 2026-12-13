@@ -936,3 +936,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 首屏 JS +34 kB（gzip +10 kB），`docs/bench/frontend_query.json`
 - 决策 D-F9
 
+## 2026-12-13 — 生产稳健性：只读诊断 + F2 默认计划唯一约束
+
+- PR #11：`app/ops/check_hardening.py`（重复默认计划 / azp 白名单 / 数据库地址类型），`prod-readonly-check.yml` 新增 `check` 下拉选项；线上已跑
+- 迁移 `a4c7e2b9d1f0`：`uq_meal_plans_user_default` 部分唯一索引
+- `get_or_create_default_plan` 改为 `INSERT … ON CONFLICT DO NOTHING` + 再查（谓词用字面量，避开通用计划下的推断失败）
+- 测试 245 → 248（含两条真实连接的并发测试）；技术债 #19 ✅
