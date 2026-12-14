@@ -5,8 +5,9 @@
 // 展示单位 → 规范单位 → 固定换算(斤 / 两 / kg…)→ 内置 → 我加的。
 // 添加单位二选一: 填换算量(1 碗 = 150 g), 或填「1 碗的营养」由后端按热量反推;
 // 三大营养素对不上时后端回 409, 这里给「仍然保存 / 建成新食物 / 返回修改」。
+// 「我加的单位」可以改大小(E4, PATCH)或删除; 改名不支持(库存按单位名显示, 见 I22)。
 // 作为视图嵌在弹窗里, 不开新弹窗(与 CreateIngredientForm 同理, 避免嵌套弹窗)。
-import { Plus, Trash2 } from 'lucide-react'
+import { Pencil, Plus, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -101,6 +102,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
     const [protein, setProtein] = useState('')
     const [carbs, setCarbs] = useState('')
     const [fat, setFat] = useState('')
+    const [editing, setEditing] = useState(null)        // 正在改大小的「我的单位」(E4), null = 添加
     const [mismatch, setMismatch] = useState(null)      // 后端 409 的 params
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)
@@ -108,18 +110,51 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
     const mine = (ingredient.unit_options || []).filter((o) => o.deletable)
     const num = (v) => (v === '' ? null : Number(v))
     const nutrition = () => ({ calories: Number(cal), protein: num(protein), carbs: num(carbs), fat: num(fat) })
+    const str = (v) => (v === null || v === undefined ? '' : String(Number(v)))
+    // 当前表单针对的单位: 编辑时是那个单位(不可改名), 添加时是下拉选的
+    const target = editing ? editing.unit : unit
+
+    function fill(nextMode, nextAmount, n) {
+        setMode(nextMode)
+        setAmount(nextAmount)
+        setCal(str(n?.calories))
+        setProtein(str(n?.protein))
+        setCarbs(str(n?.carbs))
+        setFat(str(n?.fat))
+        setError(null)
+    }
+
+    // 进入编辑: 按当初的填法预填(填营养的单位带回当初填的营养)
+    function startEdit(opt) {
+        setEditing(opt)
+        fill(opt.defined_by === 'nutrition' ? 'nutrition' : 'amount', str(opt.amount_in_canonical), opt.entered_nutrition)
+    }
+
+    function stopEdit() {
+        setEditing(null)
+        fill('amount', '', null)
+    }
 
     async function save(acceptMismatch = false) {
-        if (!unit) return
+        if (!target) return
         if (mode === 'amount' && !(Number(amount) > 0)) { setError(t('units.errAmount')); return }
         if (mode === 'nutrition' && !(Number(cal) > 0)) { setError(t('units.errCalories')); return }
-        const body = mode === 'amount'
-            ? { unit, amount_in_canonical: Number(amount) }
-            : { unit, nutrition: nutrition(), accept_mismatch: acceptMismatch }
+        const size = mode === 'amount'
+            ? { amount_in_canonical: Number(amount) }
+            : { nutrition: nutrition(), accept_mismatch: acceptMismatch }
         try {
             setSubmitting(true)
             setError(null)
-            const updated = await call(api.post, `/ingredients/${ingredient.id}/units`, { body })
+            if (editing) {
+                const updated = await call(
+                    api.patch, `/ingredients/${ingredient.id}/units/${editing.id}`, { body: size },
+                )
+                onIngredientChange?.(updated)
+                setMismatch(null)
+                stopEdit()
+                return
+            }
+            const updated = await call(api.post, `/ingredients/${ingredient.id}/units`, { body: { unit, ...size } })
             onIngredientChange?.(updated, unit)
             onClose()
         } catch (e) {
@@ -134,6 +169,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
         try {
             setError(null)
             const updated = await call(api.del, `/ingredients/${ingredient.id}/units/${opt.id}`)
+            if (editing?.id === opt.id) stopEdit()
             onIngredientChange?.(updated)
         } catch (e) {
             setError(e.message || t('common.deleteFailed'))
@@ -148,7 +184,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
                 <p className="font-medium text-amber-900">{t('units.mismatchTitle')}</p>
                 <p className="text-amber-900">
                     {t('units.mismatchBody', {
-                        unit: unitLabel(unit),
+                        unit: unitLabel(target),
                         amount: fmtAmount(mismatch.amount, mismatch.unit),
                     })}
                 </p>
@@ -164,7 +200,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
                 <p className="text-xs text-amber-800">{t('units.mismatchHint')}</p>
                 {error && <p className="text-red-500">{error}</p>}
                 <div className="flex flex-wrap gap-2 pt-1">
-                    {onCreateFood && (
+                    {onCreateFood && !editing && (
                         <button
                             type="button"
                             className="rounded-md bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800"
@@ -198,8 +234,14 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
     return (
         <div className="mt-2 space-y-3 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
             <div className="flex items-center justify-between">
-                <span className="font-medium text-slate-700">{t('units.addTitle')}</span>
-                <button type="button" className="text-xs text-slate-500 hover:text-slate-800" onClick={onClose}>
+                <span className="font-medium text-slate-700">
+                    {editing ? t('units.editTitle', { unit: unitLabel(editing.unit) }) : t('units.addTitle')}
+                </span>
+                <button
+                    type="button"
+                    className="text-xs text-slate-500 hover:text-slate-800"
+                    onClick={editing ? stopEdit : onClose}
+                >
                     {t('common.cancel')}
                 </button>
             </div>
@@ -209,37 +251,56 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
                     <p className="mb-1 text-xs text-slate-500">{t('units.mine')}</p>
                     <ul className="space-y-1">
                         {mine.map((o) => (
-                            <li key={o.id} className="flex items-center justify-between rounded bg-white px-2 py-1">
+                            <li
+                                key={o.id}
+                                className={`flex items-center justify-between gap-2 rounded px-2 py-1 ${editing?.id === o.id ? 'bg-slate-200' : 'bg-white'}`}
+                            >
                                 <span className="text-slate-700">
                                     {t('units.equation', {
                                         unit: unitLabel(o.unit),
                                         amount: fmtAmount(o.amount_in_canonical, canonical),
                                     })}
                                 </span>
-                                <button
-                                    type="button"
-                                    className="text-slate-400 hover:text-red-500"
-                                    aria-label={t('common.delete')}
-                                    onClick={() => remove(o)}
-                                >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                </button>
+                                <span className="flex items-center gap-3">
+                                    <button
+                                        type="button"
+                                        className="text-slate-400 hover:text-slate-900"
+                                        aria-label={t('common.edit')}
+                                        title={t('common.edit')}
+                                        onClick={() => startEdit(o)}
+                                    >
+                                        <Pencil className="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        className="text-slate-400 hover:text-red-500"
+                                        aria-label={t('common.delete')}
+                                        title={t('common.delete')}
+                                        onClick={() => remove(o)}
+                                    >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                </span>
                             </li>
                         ))}
                     </ul>
                 </div>
             )}
 
-            <div className="flex items-center gap-2">
-                <span className="text-slate-600">{t('units.unit')}</span>
-                <select
-                    className="rounded-md border border-slate-300 px-2 py-1.5"
-                    value={unit}
-                    onChange={(e) => setUnit(e.target.value)}
-                >
-                    {choices.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
-                </select>
-            </div>
+            {editing ? (
+                <p className="text-xs text-slate-500">{t('units.editHint', { unit: unitLabel(editing.unit) })}</p>
+            ) : (
+                <div className="flex items-center gap-2">
+                    <span className="text-slate-600">{t('units.unit')}</span>
+                    <select
+                        className="rounded-md border border-slate-300 px-2 py-1.5"
+                        value={unit}
+                        onChange={(e) => setUnit(e.target.value)}
+                    >
+                        {choices.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+                    </select>
+                </div>
+            )}
 
             <div className="flex gap-1 rounded-md bg-white p-1 text-xs">
                 {['amount', 'nutrition'].map((m) => (
@@ -256,7 +317,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
 
             {mode === 'amount' ? (
                 <div className="flex items-center gap-2">
-                    <span className="whitespace-nowrap text-slate-600">{t('units.onePrefix', { unit: unitLabel(unit) })}</span>
+                    <span className="whitespace-nowrap text-slate-600">{t('units.onePrefix', { unit: unitLabel(target) })}</span>
                     <input
                         type="number" min="0" step="any"
                         className="w-24 rounded-md border border-slate-300 px-2 py-1.5"
@@ -267,7 +328,7 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
                 </div>
             ) : (
                 <div>
-                    <p className="mb-1 text-slate-600">{t('units.nutritionOf', { unit: unitLabel(unit) })}</p>
+                    <p className="mb-1 text-slate-600">{t('units.nutritionOf', { unit: unitLabel(target) })}</p>
                     <div className="grid grid-cols-2 gap-2">
                         <NumField label={t('ingredient.calories')} value={cal} onChange={setCal} />
                         <NumField label={t('ingredient.protein')} value={protein} onChange={setProtein} />
@@ -284,9 +345,9 @@ function AddUnitPanel({ ingredient, onClose, onIngredientChange, onCreateFood })
                 type="button"
                 className="w-full rounded-md bg-slate-900 px-3 py-1.5 text-white hover:bg-slate-800 disabled:opacity-50"
                 onClick={() => save(false)}
-                disabled={submitting || !unit}
+                disabled={submitting || !target}
             >
-                {submitting ? t('common.saving') : t('units.save')}
+                {submitting ? t('common.saving') : t(editing ? 'units.saveEdit' : 'units.save')}
             </button>
         </div>
     )
