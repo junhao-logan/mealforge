@@ -4,10 +4,16 @@
 #   runtime: 只拷 .venv + 源码, 不含 uv/构建工具/缓存 -> 体积小、攻击面小
 # ============================================================================
 
+# ---------- Stage 0: uv 二进制来源 ----------
+# 固定到版本 + digest(DEP14): 标签给人看, digest 给 Docker 用(两者都写时以 digest 为准, 内容不可变)。
+# 单独成一个 FROM 阶段而不是 COPY --from=<镜像>, 是为了让 Dependabot 能识别并自动开 PR 升级。
+# 升级时 tag 和 digest 一起改; 与 CI 里 setup-uv 的 version 保持一致
+FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1afff0fa28872489c48436636abdb8b81f1a7cb4ad2052e73cb28b834f0027 AS uv
+
 # ---------- Stage 1: builder ----------
 FROM python:3.12-slim AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
+COPY --from=uv /uv /uvx /bin/
 
 WORKDIR /app
 
