@@ -137,7 +137,7 @@ export function MealPlansPage() {
             {/* 顶部: 标题 + 视图切换 + AI 生成 */}
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
                 <h1 className="text-2xl font-bold text-slate-900">{t('mealPlans.title')}</h1>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                     {/* 天/周 开关 */}
                     <Segmented
                         options={[{ v: 'day', l: t('mealPlans.day') }, { v: 'week', l: t('mealPlans.week') }]}
@@ -168,14 +168,14 @@ export function MealPlansPage() {
             />
 
             {/* 日期导航 */}
-            <div className="mb-4 flex items-center gap-4">
+            <div className="mb-4 flex items-center gap-2 sm:gap-4">
                 <button
                     className="rounded-md p-1 hover:bg-slate-100"
                     onClick={() => isWeek ? setAnchor(addDays(anchor, -7)) : setDayAnchor(addDays(dayAnchor, -1))}
                 >
                     <ChevronLeft className="h-5 w-5 text-slate-600" />
                 </button>
-                <span className="font-medium text-slate-700">
+                <span className={`font-medium text-slate-700 ${isWeek ? 'whitespace-nowrap' : ''}`}>
                     {isWeek ? `${shortDate(days[0])} – ${shortDate(days[6])}` : fullDate(dayAnchor)}
                 </span>
                 <button
@@ -231,9 +231,9 @@ export function MealPlansPage() {
                 onClose={() => setAddDate(null)}
             />
 
-            {/* 草稿确认条(浮在底部) */}
+            {/* 草稿确认条(浮在底部; 手机上要抬到底部标签栏 + 安全区之上) */}
             {draft && draft.entries.length > 0 && (
-                <div className="fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-green-300 bg-white px-4 py-2 shadow-lg">
+                <div className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] left-1/2 md:bottom-6 z-40 flex -translate-x-1/2 items-center gap-3 rounded-full border border-green-300 bg-white px-4 py-2 shadow-lg">
                     <span className="text-sm text-slate-600">
                         {t('mealPlans.draftBar', { count: draft.entries.length })}
                     </span>
@@ -327,36 +327,39 @@ function entriesOf(entries, iso) {
 function WeekView({ days, entries, orientation, onComplete, onUncomplete, onDelete, onAdd,
     draftByDate, onDraftDelete }) {
     if (orientation === 'horizontal') {
+        // 手机上 7 列挤不下: 保持每列最小宽度, 左右滑动看
         return (
-            <div className="grid grid-cols-7 gap-2">
-                {days.map((d) => {
-                    const iso = toISO(d)
-                    const dayEntries = entriesOf(entries, iso)
-                    return (
-                        <div
-                            key={iso}
-                            className={`rounded-lg border p-2 ${isToday(d) ? 'border-slate-900' : 'border-slate-200'
-                                }`}
-                        >
-                            <div className="mb-2 text-center">
-                                <div className="text-xs font-semibold text-slate-700">{weekdayLabel(d)}</div>
-                                <div className="text-xs text-slate-400">{shortDate(d)}</div>
+            <div className="overflow-x-auto">
+                <div className="grid min-w-[48rem] grid-cols-7 gap-2 md:min-w-0">
+                    {days.map((d) => {
+                        const iso = toISO(d)
+                        const dayEntries = entriesOf(entries, iso)
+                        return (
+                            <div
+                                key={iso}
+                                className={`rounded-lg border p-2 ${isToday(d) ? 'border-slate-900' : 'border-slate-200'
+                                    }`}
+                            >
+                                <div className="mb-2 text-center">
+                                    <div className="text-xs font-semibold text-slate-700">{weekdayLabel(d)}</div>
+                                    <div className="text-xs text-slate-400">{shortDate(d)}</div>
+                                </div>
+                                <div className="space-y-1.5">
+                                    {dayEntries.map((e) => (
+                                        <MealEntryCard key={e.id} entry={e} onComplete={onComplete} onUncomplete={onUncomplete} onDelete={onDelete} />
+                                    ))}
+                                    <DraftCards list={draftByDate[iso]} onDraftDelete={onDraftDelete} />
+                                    <button
+                                        className="w-full rounded-md border border-dashed border-slate-200 py-1 text-xs text-slate-400 hover:bg-slate-50"
+                                        onClick={() => onAdd(iso)}
+                                    >
+                                        +
+                                    </button>
+                                </div>
                             </div>
-                            <div className="space-y-1.5">
-                                {dayEntries.map((e) => (
-                                    <MealEntryCard key={e.id} entry={e} onComplete={onComplete} onUncomplete={onUncomplete} onDelete={onDelete} />
-                                ))}
-                                <DraftCards list={draftByDate[iso]} onDraftDelete={onDraftDelete} />
-                                <button
-                                    className="w-full rounded-md border border-dashed border-slate-200 py-1 text-xs text-slate-400 hover:bg-slate-50"
-                                    onClick={() => onAdd(iso)}
-                                >
-                                    +
-                                </button>
-                            </div>
-                        </div>
-                    )
-                })}
+                        )
+                    })}
+                </div>
             </div>
         )
     }

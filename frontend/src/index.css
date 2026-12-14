@@ -128,3 +128,12 @@
     @apply font-sans;
     }
 }
+/* 触屏设备(D-F10): iOS Safari 聚焦字号 < 16px 的输入框会自动放大页面, 手机上很烦。
+   只对触屏生效, 电脑上的 text-sm 不变。不加 @layer, 优先级高于 Tailwind 的 text-* 工具类。 */
+@media (hover: none) and (pointer: coarse) {
+    input,
+    select,
+    textarea {
+        font-size: 16px;
+    }
+}

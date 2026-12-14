@@ -2,9 +2,21 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- viewport-fit=cover: 内容铺到刘海 / 底部横条下面, 由 CSS 的 env(safe-area-inset-*) 让开(D-F10) -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>MealForge</title>
+    <meta name="description" content="AI meal planning, inventory and nutrition tracking" />
+
+    <!-- 图标 + PWA(D-F10): iPhone Safari「添加到主屏幕」后全屏打开 -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>frontend</title>
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="theme-color" content="#ffffff" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="MealForge" />
+    <!-- default: 状态栏白底黑字, 内容从状态栏下方开始(不用给顶部留安全区) -->
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   </head>
   <body>
     <div id="root"></div>

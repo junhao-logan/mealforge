@@ -994,6 +994,19 @@
 - **备选（否决）**：自己写一个 Map 缓存（要自己处理去重、过期、窗口聚焦、竞态，等于重写一个简化版 React Query）；SWR（体积小一些，但失效 / 占位数据 / 缓存共享的 API 不如 React Query 完整，生态和面试认知度也较低）；React 19 的 `use()` + Suspense（没有内置缓存和失效，还要配一层缓存库）。
 - **没做**：乐观更新（写操作要等后端算库存扣减、营养，前端猜不准）；devtools（多一个依赖，单人项目用不上）。
 
+### D-F10 — iPhone 用 PWA（添加到主屏幕），不做原生 App；手机布局改底部标签栏 ✅ 2026-12-14
+
+- **问题**：Logan 想在 iPhone 上像 App 一样用 MealForge。原来没有 manifest / 图标（favicon 还是 Vite 默认图标），在手机上 240px 侧栏常驻，390px 宽的屏幕只剩 150px 给内容。
+- **决定**（Logan 2026-12-14 选方案 1，并授权直接做完合并）：
+  1. **PWA，不上架**：`public/manifest.webmanifest`（`display: standalone`）+ `apple-touch-icon.png`（180）+ `pwa-192/512.png`（512 同时标 `maskable`）+ 新 `favicon.svg`；`index.html` 加 iOS meta（`apple-mobile-web-app-capable`、标题、`status-bar-style=default`、`theme-color`）和 `viewport-fit=cover`。图标源文件 `frontend/scripts/icons/icon.svg`，`node scripts/gen-icons.mjs` 用 Playwright 渲染出 PNG。
+  2. **不加 service worker**：iOS「添加到主屏幕」全屏打开不需要它。MealForge 每个操作都要登录态 + 后端实时数据，离线能力价值很低；反而 SW 缓存会让用户部署后拿不到新版本，还要和 D-F8 的 `vite:preloadError` 自动刷新、D-F9 的 React Query 缓存协调。以后要做推送通知（iOS 16.4+ 的 Web Push 需要 SW）时再加，届时用 network-first + 新版本立即接管。
+  3. **手机布局（md 以下）**：隐藏侧栏，改成顶栏（应用名 + 账户入口 + 头像）+ 底部 6 个标签（账户页放顶栏，底栏放 7 个太挤）；导航项抽到 `layout/navItems.js` 两处共用。平板 / 电脑布局不变。
+  4. **iPhone 细节**：外壳 `h-screen` → `h-dvh`（Safari 的 100vh 含地址栏）；底栏留 `env(safe-area-inset-bottom)`，横屏左右留安全区；状态栏选 `default`（白底黑字，内容从状态栏下开始，不用处理顶部安全区），没选 `black-translucent`。
+  5. **顺手修的窄屏问题**：弹窗限高 `100dvh - 2rem` 可滚动（建菜谱 / 加库存弹窗在小屏会超出屏幕）；周视图「横版」7 列在手机上保持最小宽度、左右滑动；餐计划顶部按钮可换行；菜谱详情营养 4 列 → 手机 2 列；AI 草稿确认条抬到底栏之上；触屏设备输入框字号 16px（iOS 聚焦小于 16px 的输入框会自动放大页面）。
+- **为什么不做原生 App**：Capacitor 套壳要 $99/年开发者账号 + Mac 编译 + 审核，功能上和 PWA 没区别（没有用到相机、HealthKit 等原生能力）；React Native 要重写前端。对作品集来说，招聘官点开链接就能用比「要去 App Store 下载」更重要。
+- **代价**：App Store 搜不到；iOS 上 PWA 的存储和 Safari 隔离，添加到主屏幕后要重新登录一次。
+
+
 ---
 
 ## DEP 系列 — 部署决策（Week 11）

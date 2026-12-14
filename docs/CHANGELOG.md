@@ -1095,3 +1095,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 前端：清单行数量框旁的单位改成 `UnitSelect`，预填量随单位换算（`lib/units.js` 新增 `unitSourceOf` / `convertAmount`）；结算弹窗显示「≈ 规范量」；「已买」按用户填的单位显示（`lib/shoppingView.js`）
 - 测试 +3（`tests/shopping/test_purchase_units.py`）；355 → 358。没有迁移，没有新文案 key
 - 决策：DECISIONS I21。**BACKLOG E5 完成**
+
+## 2026-12-14 — iPhone PWA + 手机布局（D-F10）
+
+- 新增 `public/manifest.webmanifest`、`apple-touch-icon.png`、`pwa-192.png`、`pwa-512.png`；`favicon.svg` 换成 MealForge 图标（原来是 Vite 默认图标）
+- 新增 `scripts/icons/icon.svg`（图标源文件）+ `scripts/gen-icons.mjs`（用 Playwright 生成 PNG）
+- `index.html`：标题 `MealForge`、`viewport-fit=cover`、manifest / apple-touch-icon / theme-color / iOS standalone meta
+- 布局：新增 `layout/MobileNav.jsx`（手机顶栏 + 底部标签栏）、`layout/navItems.js`（侧栏和底栏共用导航项）；`Sidebar` 只在 md 以上显示；`AppLayout` 用 `h-dvh` + 安全区，内容区手机内边距 `p-4`
+- 窄屏修正：`ui/dialog.jsx` 限高可滚动；餐计划顶部按钮换行、周横版可左右滑、日期不折行、草稿条抬到底栏之上；菜谱详情营养手机 2 列；`index.css` 触屏输入框 16px 防止 iOS 自动放大
+- 没有新文案 key（复用 `app.name` / `nav.*`）；没有加 service worker；后端未改
