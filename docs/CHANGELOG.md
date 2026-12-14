@@ -1113,3 +1113,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测试 +7（`tests/inventory/test_display_unit.py`）；358 → 365。没有迁移。电脑宽屏和 iPhone 宽度（390 px）都截图检查过
 - 决策：DECISIONS I22。**BACKLOG E3 完成**
 
+## 2026-12-14 — 编辑自定义单位的大小（E4 / 修订 9）
+
+- 后端：新接口 `PATCH /ingredients/{id}/units/{unit_id}`（只认自己的单位，否则 404）；添加 / 修改共用 `_unit_size`、`_own_unit`；请求体拆出 `IngredientUnitSize`；单位列表给本人的单位带 `entered_nutrition`
+- 前端：`UnitPicker` 的「我加的单位」加编辑按钮，同一面板预填后保存（PATCH）；改大小时营养对不上不显示「建成新食物」
+- 新文案 key：`common.edit`、`units.editTitle`、`units.editHint`、`units.saveEdit`（en + zh）
+- 测试 +5（`tests/ingredients/test_multi_unit.py`）；365 → 370。没有迁移。电脑宽屏和 iPhone 宽度都截图检查过
+- 决策：DECISIONS 修订 9。**BACKLOG E4 完成**
