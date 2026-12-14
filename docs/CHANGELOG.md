@@ -1003,3 +1003,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - `app/ai/services.py`：`_find_existing_ingredient` 返回候选列表；新增 `kcal_too_different`、`_kcal_per_100g`；`_dedupe_or_create_ingredient` 对可疑命中查 USDA 仲裁，不一致则跳过候选
 - `tests/ai/test_dedupe_kcal_gap.py`：+7；测试 300 → 307；决策 D-AI12；第 4 批完成
+
+## 2026-12-14 — 营养来源标签（USDA / AI 估算）
+
+- `RecipeIngredientRead` 新增 `ingredient_nutrition_source`
+- 前端新增 `components/common/NutritionSourceBadge.jsx`；`RecipeDetailPage` 配料 + 营养总计提示、`AddInventoryDialog` 选食材列表接入；en / zh 新增 `nutritionSource` 5 个 key
+- 测试 307 → 308
