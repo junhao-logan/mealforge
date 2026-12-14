@@ -448,7 +448,7 @@
 - **备选（否决）**：后端读 `Accept-Language` 服务端翻译 —— 翻译分成前端 json + 后端 .po 两套、易不同步；后端变得与语言相关（缓存 key 也可能要按语言拆）
 - **扩展性**：加一种语言 = 加一份 locale 文件，后端零改动；加一个错误 = 登记码 + 两份翻译（测试会逼着补齐）
 - **规模**：32 个码、38 个 `AppError` 抛出点
-- **未覆盖（接受）**：FastAPI 自带的 403 `Not authenticated`（请求没带 token）、404 `Not Found`（路由不存在）仍是英文字符串 —— 正常使用不会出现
+- **未覆盖（接受）**：FastAPI 自带的 403 `Not authenticated`（请求没带 token）、404 `Not Found`（路由不存在）仍是英文字符串 —— 正常使用不会出现。**2026-12-14 由 I18N-4 补上**
 
 ### I18N-3 — 食材多语言名：`name_i18n` JSONB ✅ 2026-09-25 决策（第 2 批）· 2026-12-12 重新实现
 
@@ -466,6 +466,21 @@
   - JSONB：加语言不改表；搜索 / AI / 排序都能用；代价是译名搜索不走 B-tree 索引（见技术债 #21）
 - **不动现有数据**：迁移只加列 + 回填译名，不改任何行的 `name`（线上内置食材的 `name` 是什么都不影响显示）；回滚 = downgrade 删列
 - **分类名**：`category` 是英文代码（protein / grain …），前端目前不显示，不需要双语；以后显示时走 UI 翻译 key，不进数据
+
+### I18N-4 — 框架报错也走错误码：全局 HTTPException 处理器 ✅ 2026-12-14（BACKLOG F12）
+
+- **问题**：I18N-2 只覆盖了自己抛的 `AppError`。FastAPI / Starlette 自己抛的报错 `detail` 仍是英文字符串，前端没法按语言翻译：没带 token 时 401 `Not authenticated`、路由不存在 404 `Not Found`、HTTP 方法不对 405 `Method Not Allowed`。（I18N-2 当时记的是「403 Not authenticated」；新版 FastAPI 的 `HTTPBearer` 缺 token 返回 401 + `WWW-Authenticate: Bearer`，现锁定 0.141 已是如此）
+- **决定**：`app/core/error_handlers.py` 在 Starlette 的 `HTTPException` 上注册一个全局处理器（`main.py` 调 `install_error_handlers(app)`）：
+  - `detail` 已是 `{code, ...}`（`AppError`）→ 交回 FastAPI 默认处理器，行为不变
+  - `detail` 是字符串 → 按状态码套码：401 `auth.not_authenticated`、404 `http.not_found`、405 `http.method_not_allowed`，其余 `http.error`（params 带 `status`）；原英文串留作 `message` 兜底
+  - 原响应头保留（401 的 `WWW-Authenticate`、405 的 `Allow`）
+  - 注册在 Starlette 的基类上，因为路由 404 / 405 由 Starlette 抛，不是 FastAPI 的子类
+- **备选（否决）**：只给 `HTTPBearer` 写子类改 401 —— 改动更小，但 404 / 405 照旧是英文串，只修一半
+- **刻意不动**：
+  - 422 校验错误：沿用 I18N-2 的决定，保持 FastAPI 原格式（数组），前端已单独处理
+  - 500 未捕获异常：Starlette 的 `ServerErrorMiddleware` 在 CORS 中间件外层，返回的纯文本没有 CORS 头，浏览器读不到响应体，只看到网络错误。要修得把异常拦在 CORS 里面，另开一条处理
+- **契约**：码仍登记在 `ERROR_CODES`，en / zh 翻译齐全；契约测试的静态扫描补了映射表写法，新码同样受「登记 ↔ 使用 ↔ 翻译」三向检查
+- **规模**：错误码 32 → 36；前端 `parseApiError` 不用改（字符串分支保留作最后兜底，如代理层返回的非 JSON 错误）
 
 ---
 

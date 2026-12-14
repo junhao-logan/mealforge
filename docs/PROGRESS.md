@@ -20,12 +20,13 @@
 - **A8 采购去重完成**：引入「在途量」，跨清单 / 重算 / 缺口页加入都不再重复采购。原始 8 条需求除 A7（缺描述）外全部完成。
 - **第 1 批（代码审查 + 工程清理）完成**：修 3 类安全 / 正确性问题、CI 补 lint / 迁移校验 / 前端门禁、前后端 lint 清零。
 - **第 2 批（i18n 收尾）完成**：后端错误全部改错误码、前端按界面语言翻译；内置食材中英双语（JSONB，可扩展任意语言），搜索 / 排序 / AI 都认译名。
-- **后端测试**：308 passed。
+- **后端测试**：313 passed。
 - **第 3 批（性能与简历数据）进行中**：① 测速脚本 + 基线 ✅（`docs/BENCHMARKS.md`）、② pg_trgm 搜索 ✅（包含匹配 + 拼写容错，最坏 p95 195 → 17 ms）、③ GC 尾延迟 ✅（`gc.freeze()`，p95 79 → 22 ms；原定的缓存失效第二版暂无触发点，只记设计，见技术债 #13）、④ 前端拆包 ✅（登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB）—— **第 3 批完成**
 - **前端数据缓存完成**（D-F9）：React Query，回到看过的页面直接显示缓存、后台刷新，不再每次闪「加载中」；前端 lint 0 警告。
 - **生产稳健性小修完成**（BACKLOG F2 / F3 / F4）：线上只读诊断、默认计划唯一约束、生产开启 azp 校验且留空拒绝启动、迁移走 Neon 直连。
 - **第 4 批（AI 语言收尾）完成**：① F11 单菜谱生成跟随界面语言 ✅（D-AI7）；② F10 AI 新建食材带中英名 ✅（D-AI8，技术债 #23 ✅）；③ 单菜谱支持「不限库存」✅（D-AI9，顺带修 F1 单菜谱部分）；④ F1 剩余部分 ✅（D-AI10：AI 新食材查重只复用按克计量的食材）；⑤ E2 新食材营养优先用 USDA ✅（D-AI11，需线上配 `USDA_API_KEY`）；⑥ B4.4 查重命中但热量差太多时 USDA 仲裁 ✅（D-AI12）—— **第 4 批完成**。
 - **构建依赖固定完成**（BACKLOG F7，DEP14）：Docker 的 uv 镜像钉 digest，第三方 action 钉 commit SHA，uv / flyctl 版本固定，Dependabot 每月自动开升级 PR。
+- **框架报错也带错误码**（BACKLOG F12，I18N-4）：没带 token 的 401、未知路由 404、方法不对的 405 也返回错误码并按界面语言翻译。
 - **下一步**：待定（见 `BACKLOG.md`）。
 
 ---
@@ -236,6 +237,12 @@
 - **实现**：Dockerfile uv 镜像 `0.13.15@sha256:…`（单独 FROM 阶段）；`setup-uv`、`setup-flyctl` 钉 commit SHA 并带版本注释；CI uv 固定 0.13.15，flyctl 固定 0.5.33（部署与只读诊断一致）；新增 `.github/dependabot.yml`（每月，github-actions + docker，python 只升 3.12 补丁）。
 - **验证**：用 uv 0.13.15 跑 `uv sync --locked`（锁文件不变）、ruff、迁移、测试 308 passed；部署步骤合并后在 main 上确认。
 - **简历素材**：「把 CI/CD 与容器构建的工具链钉到不可变的 digest / commit SHA，配合 Dependabot 自动升级，实现可复现构建并降低供应链风险」。
+
+### 30. 框架报错也带错误码（F12，见 DECISIONS I18N-4）
+- **实现**：新增 `app/core/error_handlers.py`，在 Starlette 的 `HTTPException` 上注册全局处理器：`AppError` 原样放行；字符串 detail 按状态码套码（401 `auth.not_authenticated`、404 `http.not_found`、405 `http.method_not_allowed`、其余 `http.error`），保留 `WWW-Authenticate` / `Allow` 响应头。错误码 32 → 36，en / zh 各加 4 条翻译。422 与 500 刻意不动（理由见 I18N-4）。
+- **发现**：BACKLOG 原写「没带 token 返回 403」已过时，现锁定的 FastAPI 0.141 返回 401。
+- **测试**：+5（缺 token 401、未知路由 404、方法不对 405、其他状态码兜底、422 保持原格式）。308 → 313。
+- **简历素材**：「错误响应契约全覆盖：业务错误与框架错误统一为错误码 + 双语翻译，由契约测试保证每个码都已登记、被使用、有翻译」。
 
 ### 协作 / 环境踩坑
 - **交付方式**：完整文件打 zip。只改前端的从 `frontend/` 解压（`cp /mnt/c/Users/*/Downloads/xxx.zip ~/projects/mealforge/frontend/`）；前后端都改的从仓库根解压（`~/projects/mealforge/`）。
