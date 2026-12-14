@@ -882,7 +882,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 **踩坑**：
 - FastAPI 的 HTTPException 处理器不做 `jsonable_encoder`，detail 里有 Decimal 会让错误响应本身 500 → `AppError` 构造时先转
-- 决策编号撞车：I 系列下一个是 I18，和 "i18n" 混淆 → 新开 I18N 系列；顺手修正第 1 批技术债编号重复（#13–15 → #18–20）
+- 决策编号撞车：I 系列下一个是 I20，和 "i18n" 混淆 → 新开 I18N 系列；顺手修正第 1 批技术债编号重复（#13–15 → #18–20）
 - 中文排序依赖库的 collation，码位序和拼音序不一致 → 测试用两者一致的字（八 < 鸡）；拼音序记技术债 #22
 - 迁移 downgrade 里 `drop_constraint` 传完整名会被 naming_convention 再加一次前缀 → 用 `op.f()` 标记为最终名
 - CI 的前端 build 没有 `VITE_CLERK_PUBLISHABLE_KEY`，`main.jsx` 直接 throw，整个应用被 tree-shake 掉（产物只有 348 kB）→ 页面代码其实没被编译检查；带假 key 构建才是真实产物（604 kB / gzip 182 kB）
@@ -1080,3 +1080,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ai/recipe_tool.py`：配料行 schema 加可选 `unit`；`meal_plans/schemas.NewRecipeIngredient` 加 `unit`（草稿往返不丢）
 - 新增 `tests/ai/test_ai_units.py`（8）；测试 338 → 346
 - 决策：DECISIONS 修订 8 补 AI 部分；D-AI10 加修订说明。**BACKLOG E1 完成**
+
+## 2026-12-14 — 选食材按「最近使用」排序（I20）
+
+- `app/ingredients/router.py`：`sort=recent` 从 id 倒序改为按当前用户库存流水的最后使用时间（`purchase` / `meal_consumption`）倒序，没用过的排后面按 id 倒序；搜索时仍先按匹配度；不搜索时拆两段查（`_list_recent_unfiltered`）
+- 前端：zh `inventory.sortRecent`「最近添加」→「最近使用」（en 不变）
+- 测速：`scripts/bench/seed.py` 加 2000 条流水（放在最后生成，其余数据与旧基线一致）；`scripts/bench/run.py` 加「食材浏览 · 最近使用(打开弹窗)」场景和 EXPLAIN；结果见 BENCHMARKS 第 4 节，原始数据 `docs/bench/recent_usage*.json`
+- 测试 +9（`tests/ingredients/test_list_sort_scope.py`）；346 → 355。没有迁移
+- 决策：DECISIONS I20
