@@ -19,8 +19,7 @@ from app.inventory.reservations import (
 )
 from app.inventory.schemas import InventoryItemCreate, InventoryItemUpdate
 from app.meal_plans.models import MealPlanEntry
-from app.meal_plans.services import line_demand  # I13 需求公式(单一真相源)
-from app.recipes.models import RecipeIngredient
+from app.meal_plans.services import entry_demand, ingredients_by_variant  # I13 需求(单一真相源, F6)
 from app.recipes.services import resolve_quantity
 
 
@@ -117,12 +116,8 @@ async def deduct_for_entry(
     )
 
     # 1) 这道菜的配料, 同食材合并需求(保持配方顺序)
-    ri_stmt = select(RecipeIngredient).where(
-        RecipeIngredient.recipe_variant_id == entry.recipe_variant_id
-    ).order_by(RecipeIngredient.id)
-    needs: dict[int, Decimal] = {}
-    for ri in (await db.execute(ri_stmt)).scalars().all():
-        needs[ri.ingredient_id] = needs.get(ri.ingredient_id, Decimal("0")) + line_demand(ri, entry)
+    ri_by_variant = await ingredients_by_variant(db, {entry.recipe_variant_id})
+    needs = entry_demand(ri_by_variant.get(entry.recipe_variant_id, ()), entry)
     # 量化到 0.01, 与预留视图同口径; 否则 1.5 × 33.33 = 49.995 扣 49.99、流水记 -50.00,
     # 撤销时按流水退 50.00, 每轮「完成 → 撤销」凭空多出 0.01
     needs = {i: quantize_amount(n) for i, n in needs.items()}

@@ -14,8 +14,7 @@ from app.inventory.models import InventoryItem
 from app.inventory.schemas import InventoryItemCreate
 from app.inventory.services import create_inventory_item
 from app.meal_plans.models import MealPlan, MealPlanEntry
-from app.meal_plans.services import line_demand  # I13 需求公式(单一真相源)
-from app.recipes.models import RecipeIngredient
+from app.meal_plans.services import entry_demand, ingredients_by_variant  # I13 需求(单一真相源, F6)
 from app.shopping.models import ShoppingList, ShoppingListItem
 
 _CENT = Decimal("0.01")   # 需求量化精度, 对齐 needed_grams 的 Numeric(10,2)
@@ -48,17 +47,12 @@ async def _demand_and_stock(
     demand: dict[int, Decimal] = defaultdict(lambda: Decimal("0"))
     if entries:
         # 涉及的所有配料(一条 IN 批量拉), 建 variant → [配料] 映射
-        variant_ids = {e.recipe_variant_id for e in entries}
-        ri_stmt = select(RecipeIngredient).where(
-            RecipeIngredient.recipe_variant_id.in_(variant_ids)
-        )
-        ri_by_variant: dict[int, list[RecipeIngredient]] = defaultdict(list)
-        for ri in (await db.execute(ri_stmt)).scalars().all():
-            ri_by_variant[ri.recipe_variant_id].append(ri)
-        # 聚合需求: 同一 variant 可被多餐用, 各乘各的份数
+        ri_by_variant = await ingredients_by_variant(db, {e.recipe_variant_id for e in entries})
+        # 聚合需求: 同一 variant 可被多餐用, 各乘各的份数(此处不量化, 比较缺口时再量化)
         for entry in entries:
-            for ri in ri_by_variant.get(entry.recipe_variant_id, ()):
-                demand[ri.ingredient_id] += line_demand(ri, entry)
+            ris = ri_by_variant.get(entry.recipe_variant_id, ())
+            for ing_id, need in entry_demand(ris, entry).items():
+                demand[ing_id] += need
 
     # ── 当前可用库存按食材聚合(净值, 不需批次/FEFO) ──
     # A4.1: 已过期批次不算「有」—— 与库存预留(I14)口径一致: 自动分配不用过期批次,

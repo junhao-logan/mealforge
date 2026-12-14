@@ -24,8 +24,8 @@ from app.core.dates import today_in
 from app.ingredients.access import ingredient_briefs
 from app.inventory.models import EntryBatchPick, InventoryItem
 from app.meal_plans.models import MealPlan, MealPlanEntry
-from app.meal_plans.services import line_demand, meal_type_sort_key
-from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
+from app.meal_plans.services import entry_demand, ingredients_by_variant, meal_type_sort_key
+from app.recipes.models import Recipe, RecipeVariant
 
 _ZERO = Decimal("0")
 _CENT = Decimal("0.01")
@@ -96,18 +96,10 @@ async def compute_reservations(
     # ── 2. 配料 → 每餐每食材的需求 ──
     lines: dict[int, dict[int, _Line]] = {e.id: {} for e in entries}
     if entries:
-        ri_rows = (await db.execute(
-            select(RecipeIngredient).where(
-                RecipeIngredient.recipe_variant_id.in_({e.recipe_variant_id for e in entries})
-            ).order_by(RecipeIngredient.id)
-        )).scalars().all()
-        ri_by_variant: dict[int, list[RecipeIngredient]] = defaultdict(list)
-        for ri in ri_rows:
-            ri_by_variant[ri.recipe_variant_id].append(ri)
+        ri_by_variant = await ingredients_by_variant(db, {e.recipe_variant_id for e in entries})
         for e in entries:
-            for ri in ri_by_variant.get(e.recipe_variant_id, ()):
-                ln = lines[e.id].setdefault(ri.ingredient_id, _Line(ri.ingredient_id, _ZERO))
-                ln.need += line_demand(ri, e)
+            for ing_id, need in entry_demand(ri_by_variant.get(e.recipe_variant_id, ()), e).items():
+                lines[e.id][ing_id] = _Line(ing_id, need)
         for per_entry in lines.values():
             for ln in per_entry.values():
                 ln.need = quantize_amount(ln.need)
