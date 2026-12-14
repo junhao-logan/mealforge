@@ -208,6 +208,7 @@
   - 已有食材：内置种子（`usda_fdc_id`）+ AI 新建时用了 USDA 营养的食材（`nutrition_ref_fdc_id`，E2）。命令 `python -m app.ops.import_usda_portions`，用手动触发的 workflow `prod-usda-portions.yml` 在 Fly 机器内跑（机器上有 `DATABASE_URL` 和 `USDA_API_KEY`，都不经过 GitHub）。**默认 dry-run**，只打印每个食材会加哪些单位、跳过了什么，写入部分放在 savepoint 里，dry-run 只撤销这一段；勾选 apply 才真写。
   - 以后新建的：`build_ai_recipe` 新建了带 USDA 营养的食材时，顺带批量调一次 `/v1/foods` 导份量（`usda.portions_for`，按 fdc_id 在 Redis 缓存 30 天）。和 E2 一样只是增强：没配 key、超时、出错都当作没有份量，不影响建菜谱，出错的结果也不缓存。
   - 开发环境连不到 USDA（代理不放行），所以解析用照 FDC API 结构写的样例测试，真实结果以线上 dry-run 为准。
+  - 线上结果（2026-12-14）：15 个内置食材里 6 个有可用份量，共写入 17 个单位；Foundation 来源的种子大多只有不带单位词的一条份量（RACC），被白名单跳过。详见 CHANGELOG。
 - **AI 也能用**：palette 本来就会列出食材的内置单位，导入后 AI 能看到「large=50g」，可以写「2 large」。
 - **Trade-off**：多了一个外部调用（只在 AI 新建 USDA 食材时才调，有批量和缓存），换来内置食材开箱就有权威份量。没有迁移：复用 E1 的表。
 

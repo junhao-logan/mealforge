@@ -36,7 +36,7 @@
 - **iPhone 可当 App 用**（DECISIONS D-F10）：PWA（manifest + 图标 + iOS meta），Safari「添加到主屏幕」后全屏打开；手机上改为顶栏 + 底部标签栏，弹窗 / 周视图等窄屏问题一并修好。没加 service worker（部署后拿到新版本更重要）。
 - **库存按常用单位显示**（BACKLOG E3，DECISIONS I22）：库存页按「最近一次入库用的单位」显示（米饭「共 4 碗（≈ 600 克）」），批次、预留、缺口一起换；编辑批次可选单位。只改显示，存储和计算不变，没有迁移。
 - **自定义单位可以改大小**（BACKLOG E4，DECISIONS 修订 9）：「我加的单位」旁边多了编辑，可以改换算量或改填营养；只改大小不改名，历史数据不变，按这个单位显示的库存会按新大小重新折算。没有迁移。
-- **USDA 份量导成内置单位**（BACKLOG E6，DECISIONS 修订 10）：USDA 的 cup / tbsp / tsp / slice / large / medium / small 份量（鸡蛋「大个 50 克」）写成内置单位；内置种子和已有的 AI 食材用手动 workflow 导（默认 dry-run），以后 AI 新建 USDA 食材时自动导；同名时用户自己的单位优先。没有迁移。
+- **USDA 份量导成内置单位**（BACKLOG E6，DECISIONS 修订 10）：USDA 的 cup / tbsp / tsp / slice / large / medium / small 份量（鸡蛋「大个 50 克」）写成内置单位；内置种子和已有的 AI 食材用手动 workflow 导（默认 dry-run），以后 AI 新建 USDA 食材时自动导；同名时用户自己的单位优先。线上已导入 17 个单位（鸡蛋、洋葱、胡萝卜、老豆腐、牛奶）。没有迁移。**E6 完成**。
 - **下一步**：待定（见 `BACKLOG.md`）。
 
 ---
