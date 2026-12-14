@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from decimal import Decimal
 
@@ -13,6 +14,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.ai import usda
 from app.ai.client import AiError, AiResult, generate_meal_plan_raw, generate_recipe_raw
 from app.ai.models import AiGenerationLog
 from app.ai.prompts import build_meal_plan_message, build_user_message
@@ -129,12 +131,12 @@ def new_ingredient_names(
     return out
 
 
-async def _dedupe_or_create_ingredient(
-    db, user, name: str, per100g: dict | None,
-    *, language: str | None = None, names: dict[str, str] | None = None,
-) -> Ingredient:
-    """新食材: 先按规范化名去重(全局或本人私有)。命中 → 复用(用库里准确营养);
-    没有 → 新建(克本位 + AI 估算营养, source=ai_generated, private)。不 commit。
+# 只复用按克计量的食材(F1 / D-AI10)
+_GRAM_BASED = func.coalesce(Ingredient.nutrition_basis_unit, "g") == "g"
+
+
+async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str]):
+    """按名字查重(全局或本人私有), 命中返回已有食材, 否则 None。
     去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。
     F10: AI 给的其他语言名也参与去重
     (中文建过「小白菜」, 英文生成的 Bok choy 带着 zh=小白菜 也能命中)。
@@ -142,25 +144,63 @@ async def _dedupe_or_create_ingredient(
     F1: 只复用按克计量的食材 —— 新食材用量是克, 命中「块」本位食材会把 200 克当成 200 块,
     而一块多少克未知、没法换算; 只命中这类食材时按克新建一个(可能与它同名)。"""
     norm = normalize_name(name)
-    i18n = new_ingredient_names(name, names, language)
     candidates = {norm} | {normalize_name(v) for v in i18n.values()}
     canonical_hit = Ingredient.name_normalized == norm
-    ing = (await db.execute(
+    return (await db.execute(
         select(Ingredient).where(
             or_(
                 Ingredient.name_normalized.in_(candidates),
                 *(translated_name_equals(c) for c in sorted(candidates)),
             ),
             visible_to(user.id),
-            func.coalesce(Ingredient.nutrition_basis_unit, "g") == "g",
+            _GRAM_BASED,
         ).order_by(canonical_hit.desc(), Ingredient.id).limit(1)
     )).scalar_one_or_none()
+
+
+def usda_query(name: str, i18n: dict[str, str]) -> str | None:
+    """查 USDA 用的英文名(E2): AI 给的 en 译名 > 本身就是英文(ASCII)的 new_name > 不查。"""
+    en = (i18n.get("en") or "").strip()
+    if en:
+        return en
+    name = name.strip()
+    return name if name and name.isascii() else None
+
+
+async def _dedupe_or_create_ingredient(
+    db, user, name: str, per100g: dict | None,
+    *, language: str | None = None, names: dict[str, str] | None = None,
+    usda_match: usda.UsdaMatch | None = None,
+) -> Ingredient:
+    """新食材: 先按名字查重(见 _find_existing_ingredient), 命中 → 复用(用库里准确营养)。
+    没命中时(E2 / D-AI11):
+      · 有 USDA 结果且这条 USDA 记录库里已有(内置种子, 或自己之前建过的) → 复用它
+        (跨语言、跨叫法也能对上: 「青江菜」和「小白菜」查到同一条 FDC 记录)
+      · 有 USDA 结果 → 用 USDA 营养新建, nutrition_source='usda'
+      · 否则 → 用 AI 估算新建, nutrition_source='ai_estimate'
+    新建的都是克本位、source=ai_generated、私有。不 commit。"""
+    i18n = new_ingredient_names(name, names, language)
+    ing = await _find_existing_ingredient(db, user, name, i18n)
     if ing is not None:
         return ing                         # 命中: 用库里的准确营养, 不用 AI 估
 
-    p = per100g or {}
+    if usda_match is not None:
+        ing = (await db.execute(
+            select(Ingredient).where(
+                or_(
+                    Ingredient.usda_fdc_id == usda_match.fdc_id,
+                    Ingredient.nutrition_ref_fdc_id == usda_match.fdc_id,
+                ),
+                visible_to(user.id),
+                _GRAM_BASED,
+            ).order_by(Ingredient.usda_fdc_id.is_(None), Ingredient.id).limit(1)
+        )).scalar_one_or_none()
+        if ing is not None:
+            return ing                     # 同一条 USDA 记录: 内置种子优先
+
+    p = usda_match.per100g() if usda_match is not None else (per100g or {})
     ing = Ingredient(
-        name=name.strip(), name_normalized=norm, name_i18n=i18n,
+        name=name.strip(), name_normalized=normalize_name(name), name_i18n=i18n,
         source="ai_generated", visibility="private", created_by_user_id=user.id,
         default_unit="g", grams_per_unit=Decimal("1"),
         nutrition_basis_unit="g", nutrition_basis_amount=Decimal("100"),
@@ -168,10 +208,31 @@ async def _dedupe_or_create_ingredient(
         per_100g_protein=_num(p.get("protein")),
         per_100g_carbs=_num(p.get("carbs")),
         per_100g_fat=_num(p.get("fat")),
+        nutrition_source="usda" if usda_match is not None else "ai_estimate",
+        nutrition_ref_fdc_id=usda_match.fdc_id if usda_match is not None else None,
     )
     db.add(ing)
     await db.flush()
     return ing
+
+
+async def _prefetch_usda(db, user, lines: list[dict], language: str | None) -> dict[int, object]:
+    """对本菜谱里「查重没命中」的新食材并行查 USDA(E2)→ {配料行下标: UsdaMatch | None}。
+    先查重再查 USDA: 命中库里的食材(最常见, 如内置种子)不必花一次外部调用。"""
+    todo: dict[int, str] = {}
+    for i, ln in enumerate(lines):
+        if ln.get("ingredient_id") is not None:
+            continue
+        i18n = new_ingredient_names(ln["new_name"], ln.get("names"), language)
+        if await _find_existing_ingredient(db, user, ln["new_name"], i18n) is not None:
+            continue
+        q = usda_query(ln["new_name"], i18n)
+        if q:
+            todo[i] = q
+    if not todo:
+        return {}
+    results = await asyncio.gather(*(usda.lookup(q) for q in todo.values()))
+    return dict(zip(todo.keys(), results, strict=True))
 
 
 async def build_ai_recipe(
@@ -180,8 +241,9 @@ async def build_ai_recipe(
     """把一份 AI 菜谱建出来(单菜谱生成 / 周计划确认共用)→ 返回已 flush 的 Recipe。不 commit。
     配料: ingredient_id 直接用(用量按该食材单位); new_name 按名去重(命中复用, 否则新建, 按克)。
     language = 生成时的语言(F10), 新食材的 name_i18n 用它。"""
+    matches = await _prefetch_usda(db, user, nr["ingredients"], language)
     resolved = []
-    for ln in nr["ingredients"]:
+    for i, ln in enumerate(nr["ingredients"]):
         iid = ln.get("ingredient_id")
         if iid is not None:
             # 只能引用自己看得见的食材(I11), 与 palette 口径一致
@@ -196,7 +258,7 @@ async def build_ai_recipe(
         else:
             ing = await _dedupe_or_create_ingredient(
                 db, user, ln["new_name"], ln.get("per100g"),
-                language=language, names=ln.get("names"),
+                language=language, names=ln.get("names"), usda_match=matches.get(i),
             )
         amount = Decimal(str(ln["amount"]))
         unit = ing.nutrition_basis_unit or "g"

@@ -106,6 +106,11 @@ class Ingredient(Base):
         String(20), nullable=False, server_default=text("'user'")
     )  # 'usda' / 'system' / 'user'
     usda_fdc_id: Mapped[str | None] = mapped_column(String(20))  # seed upsert key
+    # 营养来源(E2 / D-AI11): 'usda' / 'ai_estimate' / None(用户手填或未知)。与 source 正交:
+    # source = 谁建的, nutrition_source = 营养数字从哪来(AI 新建的食材也可能用 USDA 数据)
+    nutrition_source: Mapped[str | None] = mapped_column(String(20))
+    # 营养取自哪条 USDA 记录; 私有食材不能占用 usda_fdc_id(那是内置种子的唯一键)
+    nutrition_ref_fdc_id: Mapped[str | None] = mapped_column(String(20))
     # 归属(I11): UUID FK->users, 删用户置空不销毁食材(SET NULL)。usda/system 为 NULL
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL")

@@ -157,6 +157,8 @@ CREATE TABLE ingredients (
     shelf_life_days    INT,                            -- 标准保质期(天),用户库存条目可覆盖
     source             VARCHAR(20) NOT NULL DEFAULT 'user',  -- 'usda' / 'system' / 'user'
     usda_fdc_id        VARCHAR(20),                    -- USDA FoodData Central ID; seed 的 upsert key
+    nutrition_source   VARCHAR(20),                    -- 营养来源: 'usda' / 'ai_estimate' / NULL(手填或未知), D-AI11
+    nutrition_ref_fdc_id VARCHAR(20),                  -- 营养取自哪条 USDA 记录(私有食材不占 usda_fdc_id), D-AI11
     created_by_user_id BIGINT REFERENCES users(id) ON DELETE SET NULL,
     
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -182,6 +184,7 @@ CREATE UNIQUE INDEX idx_ingredients_usda_fdc_id ON ingredients(usda_fdc_id) WHER
   名字之间用换行分隔，搜索词不会跨两个名字匹配；`'\n' || search_text` 里出现 `\n词` 即「某个名字以该词开头」，用于排序
 - `source='usda'` 全局共享，`source='user'` 私有（由 `created_by_user_id` 标识所有者）
 - `usda_fdc_id` 作幂等 seed 的 upsert key(`ON CONFLICT ... DO UPDATE`);partial unique index 允许多个用户自定义食材并存(均为 NULL)
+- `nutrition_source` / `nutrition_ref_fdc_id`(2026-12-14,迁移 `b8e1f4c2a7d3`):记录营养数字从哪来,与 `source`(谁建的)正交。AI 新建食材查到 USDA 时为 `'usda'` + FDC 编号,否则 `'ai_estimate'`
 - 用户在 UI 输入"2 个鸡蛋"→ 后端换算存入 quantity_grams + 同时保留 input_amount/input_unit(D5=B)
 
 ---

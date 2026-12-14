@@ -52,6 +52,11 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.1-flash-lite"
     ai_max_tokens: int = 2048   # 单次生成输出上限(一个菜谱够用)
 
+    # --- USDA FoodData Central(E2 / D-AI11): AI 新食材按英文名查权威营养 ---
+    # 可空: 空 = 功能关闭, 新食材照旧用 AI 估算(测试 / 本地默认)。免费申请: api.data.gov
+    usda_api_key: str = ""
+    usda_timeout_seconds: float = 3.0
+
     @model_validator(mode="after")
     def _require_azp_allowlist_in_production(self) -> "Settings":
         """生产环境 azp 白名单不能为空(fail-closed, DEP13 / BACKLOG F3)。
