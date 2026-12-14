@@ -9,11 +9,13 @@ import {
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { fmtAmount, PICKER_ZONE_KEYS, zoneOptions } from '@/lib/inventoryView'
+import { canonicalAmount, canonicalOf, unitSourceOf } from '@/lib/units'
 
 // 储存区: value 存后端, labelKey 显示
 const ZONES = zoneOptions(PICKER_ZONE_KEYS)
 
-// checkoutItems: [{ item, name, unit, amount }] —— 勾选且填了量的(每个显示行一个代表 item)
+// checkoutItems: [{ item, name, unit, amount }] —— 勾选且填了量的(每个显示行一个代表 item);
+// unit = 清单行上选的结算单位(E5), 可能是「斤」「碗」, 后端入库时换算成规范单位
 export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, onPartial }) {
     const { t } = useTranslation()
     const { call } = useApi()
@@ -43,7 +45,7 @@ export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, o
                     {
                         body: {
                             purchased_amount: Number(amount),
-                            purchased_unit: unit || 'g',   // 食材规范单位(块 / 个 / g)
+                            purchased_unit: unit || 'g',   // 行上选的单位(E5), 默认食材规范单位
                             location: loc || null,   // 空字符串→null(未指定)
                             expires_at: expires[item.id] || null,
                         },
@@ -79,7 +81,10 @@ export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, o
                                 <div className="flex items-center justify-between gap-3">
                                     <div className="min-w-0">
                                         <div className="truncate font-medium text-slate-900">{name}</div>
-                                        <div className="text-xs text-slate-400">{fmtAmount(amount, unit)}</div>
+                                        <div className="text-xs text-slate-400">
+                                            {fmtAmount(amount, unit)}
+                                            <ApproxCanonical item={item} amount={amount} unit={unit} />
+                                        </div>
                                     </div>
                                     <select
                                         className="rounded-md border border-slate-300 px-2 py-1 text-sm"
@@ -116,4 +121,13 @@ export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, o
             </DialogContent>
         </Dialog>
     )
+}
+
+// 选的不是规范单位时, 后面补「 · ≈ 1000 g」, 提交前能核对一眼
+function ApproxCanonical({ item, amount, unit }) {
+    const { t } = useTranslation()
+    const source = unitSourceOf(item)
+    const n = canonicalAmount(source, amount, unit)
+    if (n === null) return null
+    return <> · {t('units.approx', { amount: fmtAmount(n, canonicalOf(source)) })}</>
 }
