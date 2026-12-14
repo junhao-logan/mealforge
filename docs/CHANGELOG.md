@@ -1131,3 +1131,4 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 前端：`lib/units.js` 加 large / medium / small 的中英文案（大个 / 中个 / 小个）
 - 测试 +11（`tests/ingredients/test_usda_portions.py`），`test_usda.py` / `test_dedupe_kcal_gap.py` 的假 USDA 补上 `fetch_foods`；370 → 381。没有迁移
 - 决策：DECISIONS 修订 10。线上导入结果待 dry-run 后补记
+- 补丁（PR #38）：第一次线上 dry-run 在 `/v1/foods` 读超时（3 秒，15 条完整记录响应太大）。请求只带一项营养素（`nutrients: [208]`）压小响应；运维命令超时改为 60 秒，AI 路径仍用 3 秒
