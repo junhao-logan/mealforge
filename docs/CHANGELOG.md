@@ -1038,3 +1038,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/core/errors.py`：登记 `server.internal_error`（36 → 37 个码）
 - 前端 `en.json` / `zh.json`：`errors.server.internal_error`、`common.networkError`；`lib/api.js`：`fetch` 失败时抛可读的 `ApiError(status 0)`
 - `tests/test_error_codes.py`：+2（500 带 CORS 头 / request_id 对得上日志 / 不泄露原文；流式中途出错不改写）；测试 314 → 316；决策 I18N-6；BACKLOG F13 ✅
+
+## 2026-12-14 — F6：去重重构
+
+- `app/meal_plans/services.py`：新增 `ingredients_by_variant`、`entry_demand`；`shopping/services.py`、`inventory/reservations.py`、`inventory/services.py` 改用
+- `app/recipes/services.py`：新增 `build_variant`；`recipes/router.py`（`create_recipe`）、`ai/services.py`（`build_ai_recipe`）改用
+- 前端 `lib/inventoryView.js`：新增 `zoneOptions`、`PICKER_ZONE_KEYS`；`AddInventoryDialog` / `EditInventoryDialog` / `CheckoutDialog` / `InventoryPage` 改用
+- 前端新增 `hooks/useEntryCompletion.js`；`DashboardPage` / `MealPlansPage` 改用
+- 新增 `tests/meal_plans/test_entry_demand.py`（6）、`tests/recipes/test_build_variant.py`（2）；测试 316 → 324；决策见修订 2026-12-14 第 7 条；BACKLOG F6 ✅

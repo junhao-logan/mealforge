@@ -136,6 +136,21 @@
 - **注意**：部分索引谓词必须写成字面量。绑定成参数时，Postgres 对同一语句改用通用计划后无法证明谓词匹配，报「no unique constraint matching ON CONFLICT」。
 - **上线前核实**：线上只读诊断（`app/ops/check_hardening.py`）确认无重复数据，否则建索引会失败、部署卡住。线上数据量小，普通 `CREATE INDEX`（不用 `CONCURRENTLY`，保持迁移在事务内）。
 
+### 2026-12-14（代码审查遗留 F6：去重重构）
+
+**7. 重复代码只合并「同一条规则」，有意的差异留在调用方 ✅**
+
+纯代码整洁，用户可见行为不变。原则：合并后改一处即全改的，才值得合并；看起来像重复、实际是故意不同的，参数化或保留。
+- **需求构建**（采购缺口 / 库存预留视图 / 完成扣库存）：新增 `ingredients_by_variant`（一条 IN 拉配料，按配料 id = 配方顺序）和 `entry_demand`（一餐每食材合并后的需求），与 `line_demand` 同在 `meal_plans/services.py`。
+  - **故意保留**：`entry_demand` 不量化，0.01 量化的时机留在调用方 —— 预留 / 扣减每餐每食材各量化一次（两边数字一致，防「完成 → 撤销」多出 0.01），采购先跨餐加总再量化。合成一个口径会改变数字。
+- **variant 构建**（手动建菜谱 / AI 建菜谱）：新增 `recipes/services.build_variant`（D5 换算 → 配料行 → D6 营养聚合），不挂 recipe、不 flush，事务边界留给调用方。BACKLOG 写 3 处，核实后生产代码只剩 2 处（`persist_new_recipe` 早已改调 `build_ai_recipe`）。
+  - **故意保留**：`tests/factories.make_variant` 不走它 —— 测试数据直接写克数、绕开换算和营养聚合，夹具简单，也不会被生产代码的 bug 一起带偏。
+- **储存区列表**（添加 / 编辑 / 入库弹窗 + 库存页）：键和文案统一取自 `lib/inventoryView.js`（`ZONED_KEYS`、`ZONE_LABEL_KEYS`，新增 `zoneOptions(keys)`、`PICKER_ZONE_KEYS`）。
+  - **故意保留**：各处顺序（添加弹窗 / 库存页常温在前；编辑 / 入库弹窗冷藏在前 + 「未指定」）由调用方传入，不顺手统一（那是 UI 改动，另议）；库存页的区域颜色只属于该页。
+- **完成 / 撤销完成**（今日概览 / 餐计划页）：新增 hook `useEntryCompletion(shortStockKey)`，与 `useEntryDelete` 并列（后者带弹窗状态，不合并）。
+  - **故意保留**：两页「库存不足」提示文案不同（餐计划页多「短缺已记录，可去采购」），由页面传 key。
+- **Trade-off**：多一层跳转、一处改动影响多个调用方；换来规则单一真相源（以后多单位 E1 / 新储存区只改一处）。用全量后端测试 + 新增单元测试（`entry_demand` 合并 / 份数 / 不量化、`build_variant` 换算 / 营养 / 422）兜住。
+
 ---
 
 ## I 系列 — 库存与采购决策（Week 5+）
