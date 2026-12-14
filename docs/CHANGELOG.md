@@ -1066,5 +1066,5 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `lib/units.js`：新增 `unitsOf`、`canonicalOf`、`optionOf`、`canonicalAmount`
 - `AddInventoryDialog`、`CreateRecipeDialog` 改用上面的组件；加 / 删单位后用后端返回的新食材，加成功直接选中新单位
 - `CreateIngredientForm`：新增可选 `initial`（预填单位 + 营养，给「建成新食物」用）
-- en / zh 新增 `units.*` 22 个 key
+- en / zh 新增 `units.*` 24 个 key
 - 前端 lint 0 问题，build 通过；后端测试不变（338）
