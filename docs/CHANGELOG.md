@@ -1068,3 +1068,15 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `CreateIngredientForm`：新增可选 `initial`（预填单位 + 营养，给「建成新食物」用）
 - en / zh 新增 `units.*` 24 个 key
 - 前端 lint 0 问题，build 通过；后端测试不变（338）
+
+## 2026-12-14 — E1 第 3 步：AI 认识食材的其他单位
+
+- `app/ai/services.py`：
+  - `_ingredient_palette` 带上每个食材可用的单位（校验用）和它自己的其他单位（给 AI 看，带大小）
+  - `_validate_lines` 拒绝不在该食材单位里的 `unit`
+  - `build_ai_recipe` 按 `unit` 换算（不给 = 规范单位，新食材 = 克）
+  - 查重条件 `_GRAM_BASED` → `_gram_usable(user_id)`（有 g 换算的「块」食材也算），`_kcal_per_100g` 按换算折算
+- `app/ai/prompts.py`：palette 行加「也可用: 碗=150g」；系统提示和周计划提示说明 `unit`
+- `app/ai/recipe_tool.py`：配料行 schema 加可选 `unit`；`meal_plans/schemas.NewRecipeIngredient` 加 `unit`（草稿往返不丢）
+- 新增 `tests/ai/test_ai_units.py`（8）；测试 338 → 346
+- 决策：DECISIONS 修订 8 补 AI 部分；D-AI10 加修订说明。**BACKLOG E1 完成**
