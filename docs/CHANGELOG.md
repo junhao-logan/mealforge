@@ -1104,3 +1104,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 布局：新增 `layout/MobileNav.jsx`（手机顶栏 + 底部标签栏）、`layout/navItems.js`（侧栏和底栏共用导航项）；`Sidebar` 只在 md 以上显示；`AppLayout` 用 `h-dvh` + 安全区，内容区手机内边距 `p-4`
 - 窄屏修正：`ui/dialog.jsx` 限高可滚动；餐计划顶部按钮换行、周横版可左右滑、日期不折行、草稿条抬到底栏之上；菜谱详情营养手机 2 列；`index.css` 触屏输入框 16px 防止 iOS 自动放大
 - 没有新文案 key（复用 `app.name` / `nav.*`）；没有加 service worker；后端未改
+
+## 2026-12-14 — 库存按常用单位显示（E3 / I22）
+
+- 后端：`compute_reservations(with_units=True)` 让 `GET /inventory/reservations` 的食材简介带 `display_unit`（最近一次入库用的单位，不可用时为规范单位）+ `unit_options` / `allowed_units`；新增 `attach_display_units`（一条 `DISTINCT ON` 查询）。内部调用不变
+- 前端：`lib/inventoryView.js` 新增 `makeAmountFmt`；库存卡片 / 批次 / 预留行 / 缺口徽标 / 缺口提示条 / 餐次预留弹窗按常用单位显示，总量附「≈ 规范量」；编辑批次弹窗加单位下拉（没改数量时原样回传规范量）
+- 新文案 key：`inventory.totalApprox`（en + zh）
+- 测试 +7（`tests/inventory/test_display_unit.py`）；358 → 365。没有迁移。电脑宽屏和 iPhone 宽度（390 px）都截图检查过
+- 决策：DECISIONS I22。**BACKLOG E3 完成**
+
