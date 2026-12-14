@@ -1024,3 +1024,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/core/errors.py`：登记 `auth.not_authenticated`、`http.not_found`、`http.method_not_allowed`、`http.error`（32 → 36 个码）
 - 前端 `en.json` / `zh.json`：`errors.auth.not_authenticated` + `errors.http.*`；`lib/apiErrors.js` 只改注释
 - `tests/test_error_codes.py`：静态扫描补映射表写法；+5 接口测试；测试 308 → 313；决策 I18N-4；BACKLOG F12 ✅
+
+## 2026-12-14 — F9：中文按拼音排序
+
+- 迁移 `e6b2d9a4c815`：`CREATE COLLATION zh_pinyin (provider = icu, locale = 'zh')`（只建 collation，不动表）
+- `app/ingredients/access.py`：新增 `SORT_COLLATIONS`；`localized_sort_key` 中文时加 `COLLATE zh_pinyin`
+- `app/ingredients/models.py`：`before_create` 同步建 collation（测试库 `create_all`）
+- `tests/ingredients/test_name_i18n.py`：+1（拼音序 + zh-CN 兜底 + 英文不受影响）；测试 313 → 314；决策 I18N-5；技术债 #22 ✅；BACKLOG F9 ✅
