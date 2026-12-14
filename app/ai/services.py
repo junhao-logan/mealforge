@@ -28,6 +28,7 @@ from app.ingredients.access import (
 )
 from app.ingredients.models import Ingredient, IngredientUnit
 from app.ingredients.units import attach_custom_units, unit_factor
+from app.ingredients.usda_portions import import_builtin_units
 from app.inventory.models import InventoryItem
 from app.meal_plans.schemas import AMOUNT_MAX
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
@@ -215,6 +216,7 @@ async def _dedupe_or_create_ingredient(
     db, user, name: str, per100g: dict | None,
     *, language: str | None = None, names: dict[str, str] | None = None,
     usda_match: usda.UsdaMatch | None = None,
+    created: list[Ingredient] | None = None,
 ) -> Ingredient:
     """新食材: 先按名字查重(见 _find_existing_ingredient), 命中 → 复用(用库里准确营养)。
     B4.4 / D-AI12: 命中但热量与 AI 估算差太多时, 请 USDA 仲裁; USDA 也不支持(或查不到)
@@ -224,7 +226,8 @@ async def _dedupe_or_create_ingredient(
         (跨语言、跨叫法也能对上: 「青江菜」和「小白菜」查到同一条 FDC 记录)
       · 有 USDA 结果 → 用 USDA 营养新建, nutrition_source='usda'
       · 否则 → 用 AI 估算新建, nutrition_source='ai_estimate'
-    新建的都是克本位、source=ai_generated、私有。不 commit。"""
+    新建的都是克本位、source=ai_generated、私有; 新建的同时追加到 created(给调用方导份量, E6)。
+    不 commit。"""
     i18n = new_ingredient_names(name, names, language)
     ai_kcal = (per100g or {}).get("calories")
     looked_up = usda_match is not None
@@ -269,7 +272,20 @@ async def _dedupe_or_create_ingredient(
     )
     db.add(ing)
     await db.flush()
+    if created is not None:
+        created.append(ing)
     return ing
+
+
+async def _import_usda_portions(db, created: list[Ingredient]) -> None:
+    """E6: 用了 USDA 营养新建的食材, 顺带把 USDA 份量(1 cup / 1 large …)写成内置单位。
+    一次批量调用 + Redis 缓存; 失败就是没有份量, 不影响建菜谱。"""
+    refs = [ing for ing in created if ing.nutrition_ref_fdc_id]
+    if not refs:
+        return
+    portions = await usda.portions_for(ing.nutrition_ref_fdc_id for ing in refs)
+    if portions:
+        await import_builtin_units(db, refs, portions)
 
 
 async def _prefetch_usda(db, user, lines: list[dict], language: str | None) -> dict[int, object]:
@@ -300,6 +316,7 @@ async def build_ai_recipe(
     language = 生成时的语言(F10), 新食材的 name_i18n 用它。"""
     matches = await _prefetch_usda(db, user, nr["ingredients"], language)
     resolved = []
+    created: list[Ingredient] = []
     for i, ln in enumerate(nr["ingredients"]):
         iid = ln.get("ingredient_id")
         if iid is not None:
@@ -316,6 +333,7 @@ async def build_ai_recipe(
             ing = await _dedupe_or_create_ingredient(
                 db, user, ln["new_name"], ln.get("per100g"),
                 language=language, names=ln.get("names"), usda_match=matches.get(i),
+                created=created,
             )
         amount = Decimal(str(ln["amount"]))
         if iid is not None:
@@ -323,6 +341,7 @@ async def build_ai_recipe(
         else:
             unit = "g"                     # 新食材的用量按克(克本位食材规范单位就是 g)
         resolved.append((ing, amount, unit))
+    await _import_usda_portions(db, created)
     # 换算要用到「内置 + 本人」的自定义单位(碗 / 块食材的 g …), 一次查完
     await attach_custom_units(db, user.id, [ing for ing, _, _ in resolved])
 

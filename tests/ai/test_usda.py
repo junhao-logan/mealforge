@@ -52,6 +52,11 @@ def fake_usda(monkeypatch):
             raise state["error"]
         return state["responses"].get(query, {"foods": []})
     monkeypatch.setattr(usda, "_search", fake_search)
+
+    async def fake_foods(fdc_ids):     # 份量(E6): 这里的测试不关心, 返回没有份量
+        state.setdefault("food_calls", []).append(list(fdc_ids))
+        return [{"fdcId": int(x), "foodPortions": []} for x in fdc_ids]
+    monkeypatch.setattr(usda, "fetch_foods", fake_foods)
     return state
 
 
