@@ -23,6 +23,9 @@ from app.core.database import SessionLocal
 from app.ingredients.models import Ingredient
 from app.ingredients.usda_portions import import_builtin_units, parse_portions
 
+# 运维命令不在请求路径上, 不必守 AI 路径的 3 秒超时(第一次线上 dry-run 15 条一批读超时)
+OPS_TIMEOUT_SECONDS = 60.0
+
 
 def fdc_of(ing: Ingredient) -> str:
     return ing.usda_fdc_id or ing.nutrition_ref_fdc_id
@@ -50,7 +53,7 @@ async def run(apply: bool) -> int:
         if not ingredients:
             return 0
 
-        foods = await usda.fetch_foods(sorted(by_fdc))
+        foods = await usda.fetch_foods(sorted(by_fdc), timeout=OPS_TIMEOUT_SECONDS)
         parsed = {str(f.get("fdcId")): parse_portions(f) for f in foods}
         # 写入放在 savepoint 里: dry-run 只撤销这一段
         savepoint = await db.begin_nested()
