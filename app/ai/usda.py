@@ -1,0 +1,106 @@
+# app/ai/usda.py
+"""USDA FoodData Central 按名查营养(BACKLOG E2 / D-AI11)。
+
+AI 新建食材时, 用它的英文名搜 FoodData Central(只搜 Foundation + SR Legacy, 与内置种子同源),
+取第一条结果的每 100 g 营养。任何失败(没配 key / 超时 / 网络 / 格式不对 / 搜不到)都返回 None,
+调用方退回 AI 估算 —— 外部 API 只是「更准」的增强, 绝不让生成失败。
+
+缓存: 同一个查询词的结果(包括「搜不到」)在 Redis 存 30 天, 避开每小时 1000 次的限额;
+出错不缓存(下次再试)。Redis 不可用时 cache.py 静默降级。
+"""
+from __future__ import annotations
+
+import logging
+from dataclasses import asdict, dataclass
+
+import httpx
+
+from app.core.cache import cache_get, cache_set
+from app.core.config import get_settings
+from app.core.redis import redis_client
+from app.ingredients.access import normalize_name
+from app.ingredients.seed_ingredients import (
+    ENERGY_PRIORITY,
+    NUTRIENT_CARB,
+    NUTRIENT_FAT,
+    NUTRIENT_PROTEIN,
+)
+
+logger = logging.getLogger(__name__)
+
+SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
+DATA_TYPES = ["Foundation", "SR Legacy"]
+CACHE_TTL = 30 * 24 * 3600
+CACHE_PREFIX = "usda:search:v1:"
+
+
+@dataclass(frozen=True)
+class UsdaMatch:
+    """一条 USDA 记录: FDC 编号 + 描述 + 每 100 g 四宏量(没有的项为 None, D2: 0 ≠ unknown)。"""
+    fdc_id: str
+    description: str
+    calories: float | None
+    protein: float | None
+    carbs: float | None
+    fat: float | None
+
+    def per100g(self) -> dict:
+        return {"calories": self.calories, "protein": self.protein,
+                "carbs": self.carbs, "fat": self.fat}
+
+
+def parse_first_food(payload: dict) -> UsdaMatch | None:
+    """从 /foods/search 的响应里取第一条; 没有结果或没有热量 → None。
+    热量按种子脚本同一优先级取(1008 → 2048 → 2047, 都是 kcal)。"""
+    foods = payload.get("foods") or []
+    if not foods:
+        return None
+    food = foods[0]
+    values: dict[int, float] = {}
+    for n in food.get("foodNutrients") or []:
+        nid, val = n.get("nutrientId"), n.get("value")
+        if isinstance(nid, int) and isinstance(val, (int, float)):
+            values.setdefault(nid, float(val))
+    calories = next((values[i] for i in ENERGY_PRIORITY if i in values), None)
+    if calories is None or food.get("fdcId") is None:
+        return None
+    return UsdaMatch(
+        fdc_id=str(food["fdcId"]),
+        description=str(food.get("description") or ""),
+        calories=calories,
+        protein=values.get(NUTRIENT_PROTEIN),
+        carbs=values.get(NUTRIENT_CARB),
+        fat=values.get(NUTRIENT_FAT),
+    )
+
+
+async def _search(query: str) -> dict:
+    """真调 API(测试里 monkeypatch 掉)。POST 才能稳定传 dataType 数组。"""
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
+        resp = await client.post(
+            SEARCH_URL,
+            params={"api_key": settings.usda_api_key},
+            json={"query": query, "dataType": DATA_TYPES, "pageSize": 1},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def lookup(name: str | None) -> UsdaMatch | None:
+    """按英文名查 USDA。没配 key / 没名字 → None; 出任何错 → None(记 warning, 不缓存)。"""
+    if not name or not get_settings().usda_api_key:
+        return None
+    query = normalize_name(name)
+    key = CACHE_PREFIX + query
+    cached = await cache_get(redis_client, key)
+    if cached is not None:
+        return UsdaMatch(**cached) if cached else None     # {} = 缓存的「搜不到」
+
+    try:
+        match = parse_first_food(await _search(query))
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
+        logger.warning("USDA lookup failed for %r: %s", query, e)
+        return None
+    await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
+    return match

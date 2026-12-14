@@ -119,6 +119,8 @@ def build_rows(manifest: dict[str, dict], nutrients: dict[str, dict]) -> list[di
             "source": "usda",                        # S1 子决策: 硬编码
             "visibility": "global",                  # I11: USDA 为共享参考数据
             "usda_fdc_id": fdc_id,
+            "nutrition_source": "usda",              # E2 / D-AI11
+            "nutrition_ref_fdc_id": fdc_id,
             # shelf_life_days: 留 null (S1 子决策, Week 5 backfill)
         }
         for fdc_id, meta in manifest.items()

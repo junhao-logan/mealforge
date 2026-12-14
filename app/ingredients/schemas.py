@@ -29,6 +29,8 @@ class IngredientRead(BaseModel):
     nutrition_basis_unit: str
     # 该食材在库存/菜谱里可选的单位(后端算好, 前端直接用): 质量食材含克, 单位本位只有自己
     allowed_units: list[str]
+    # 营养来源(E2 / D-AI11): 'usda' / 'ai_estimate' / None(用户手填或未知), 前端以后可据此打标签
+    nutrition_source: str | None = None
 
 
 class IngredientCreate(BaseModel):
