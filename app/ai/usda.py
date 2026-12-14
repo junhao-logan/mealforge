@@ -114,17 +114,23 @@ async def lookup(name: str | None) -> UsdaMatch | None:
 
 # ── 份量(E6, 修订 10)──
 
-async def fetch_foods(fdc_ids: list[str]) -> list[dict]:
+async def fetch_foods(fdc_ids: list[str], *, timeout: float | None = None) -> list[dict]:
     """真调 /v1/foods 取完整记录(含 foodPortions), 自动按 20 个一批。出错直接抛, 由调用方决定降级。
-    测试里 monkeypatch 掉。"""
+    format=full 默认带上全部营养素, 一批 15 条响应很大(线上 3 秒读超时); 份量不需要营养,
+    只要一项热量(208)把响应压小。timeout 不传 = 设置里的 usda_timeout_seconds(AI 路径);
+    运维命令传更长的。测试里 monkeypatch 掉。"""
     settings = get_settings()
     foods: list[dict] = []
-    async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
+    timeout = settings.usda_timeout_seconds if timeout is None else timeout
+    async with httpx.AsyncClient(timeout=timeout) as client:
         for i in range(0, len(fdc_ids), FOODS_BATCH):
             resp = await client.post(
                 FOODS_URL,
                 params={"api_key": settings.usda_api_key},
-                json={"fdcIds": [int(x) for x in fdc_ids[i:i + FOODS_BATCH]], "format": "full"},
+                json={
+                    "fdcIds": [int(x) for x in fdc_ids[i:i + FOODS_BATCH]],
+                    "format": "full", "nutrients": [208],
+                },
             )
             resp.raise_for_status()
             foods.extend(f for f in resp.json() if isinstance(f, dict))

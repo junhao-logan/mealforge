@@ -190,8 +190,9 @@ def fake_usda(monkeypatch):
     async def search(query):
         return state["search"].get(query, {"foods": []})
 
-    async def foods(fdc_ids):
+    async def foods(fdc_ids, timeout=None):
         state["food_calls"].append(list(fdc_ids))
+        state["timeout"] = timeout
         if state["error"]:
             raise state["error"]
         return [state["foods"][x] for x in fdc_ids if x in state["foods"]]
@@ -267,6 +268,7 @@ async def test_ops_dry_run_writes_nothing_then_apply(db, fake_usda, monkeypatch,
 
     assert await ops.run(apply=False) == 0
     out = capsys.readouterr().out
+    assert fake_usda["timeout"] == ops.OPS_TIMEOUT_SECONDS       # 不用 AI 路径的 3 秒
     assert "DRY-RUN" in out and "+ large = 50 g" in out and "jumbo" in out
     assert await _builtin(db, egg.id) == {}
 
