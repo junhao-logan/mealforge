@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     
     # --- Inventory ---
     inventory_expiry_warning_days: int = 3  # 距过期 ≤N 天标记为临期(黄色, I4)
+    # 库存流水保留天数(I2 / I23): 清理任务删更早的流水, 当前库存不受影响
+    inventory_ledger_retention_days: int = 90
 
     # --- AI (Gemini) ---
     # 供应商封装在 app/ai/client.py; 换供应商只改 client + 这几行配置。
