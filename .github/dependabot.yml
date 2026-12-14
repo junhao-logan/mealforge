@@ -1,0 +1,26 @@
+# 版本钉死后不会自动更新(DEP14): 由 Dependabot 每月检查一次, 有新版本就开 PR,
+# PR 照常跑 test + frontend 门禁, 由人审核后合并。
+# 只管构建工具链(GitHub Actions + Dockerfile 基础镜像); Python 包由 uv.lock、前端包由 package-lock.json 管, 不在这里
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      # 同一个月的 action 升级合成一个 PR, 少打扰
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: ci
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+    commit-message:
+      prefix: build
+    ignore:
+      # python 只接受 3.12 的补丁更新: pyproject 锁定 ==3.12.*(DEP0), 升 3.13 是单独的决策, 不让机器人提
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
