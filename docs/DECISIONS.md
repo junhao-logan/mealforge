@@ -193,6 +193,24 @@
 - **前端**：「我加的单位」每行在删除旁加编辑（铅笔）。点了在同一个面板里改：标题「修改『碗』的大小」，按当初的填法预填；填营养的单位带回当初填的营养 —— 所以单位列表给本人的单位多带 `entered_nutrition`（内置单位不带）。改大小时营养对不上，不显示「建成新食物」（那是添加时的出口）。
 - **Trade-off**：比「删了重加」多一个接口和一点前端状态；换来单位 id 不变，以后要做「单位被改过」之类的追溯也有落脚点。没有迁移。
 
+### 2026-12-14（BACKLOG E6：从 USDA 导入份量单位）
+
+**10. USDA 份量 → 内置单位：只收白名单单位词，线上默认 dry-run ✅（扩展 D-E1）**
+
+- **问题**：内置食材只有一个展示单位（鸡蛋 1 piece = 50 g），「1 cup 切碎的洋葱多少克」只能用户自己去查。USDA FoodData Central 的 `foodPortions` 里本来就有这些权威份量。
+- **决定 1 —— 只收白名单单位词，不存 USDA 原文**：cup / tbsp / tsp / slice / large / medium / small（`PORTION_UNITS`），前端给 large / medium / small 加了中英文案（大个 / 中个 / 小个）。
+  - 否决：原样存 USDA 文字（「slice, large (1/4" thick)」）。超过 20 字符的列宽，而且只有英文，中文界面没法显示；要翻译就得加 `label_i18n` 列 + 迁移 + AI 翻译，代价远大于收益。
+  - 代价：覆盖面变小，「package (10 oz)」「extra large」「jumbo」这类会跳过（dry-run 报告里会列出来）。
+- **决定 2 —— 解析规则**：Foundation 的单位词在 `measureUnit.name`，SR Legacy 的在 `modifier` 开头（`measureUnit` = undetermined）。份量按「每 1 个」折算（0.5 cup = 57.5 g → cup = 115 g）。同一个单位词有多条时，先看有没有修饰语（「slice」胜过「slice, large」），再看 USDA 的 `sequenceNumber`。克数或数量 ≤ 0 的跳过。
+- **决定 3 —— 写成内置单位，已有同名的跳过**：写进 `ingredient_units`，`created_by_user_id` 为空。和展示单位、规范单位、斤两这类固定换算、已有内置单位同名的不覆盖（菠菜的 cup = 30 g 是 curated 展示单位，保持不变），所以可以重复跑。只处理规范单位是 g 的食材（`gramWeight` 是克，ml 食材 1 g ≠ 1 ml）。
+- **决定 4 —— 同名时私人单位优先**（改 `build_unit_options`）：原来同名的只保留先出现的那个，内置的排在前面。现在内置单位可能是事后导入的，如果还按原来的规则，用户早就定义好的「large = 60 g」会被悄悄换成 50 g。改成同名时私人单位优先，本人删掉自己的之后就回到 USDA 的值。别人不受影响。
+- **决定 5 —— 范围和跑法**：
+  - 已有食材：内置种子（`usda_fdc_id`）+ AI 新建时用了 USDA 营养的食材（`nutrition_ref_fdc_id`，E2）。命令 `python -m app.ops.import_usda_portions`，用手动触发的 workflow `prod-usda-portions.yml` 在 Fly 机器内跑（机器上有 `DATABASE_URL` 和 `USDA_API_KEY`，都不经过 GitHub）。**默认 dry-run**，只打印每个食材会加哪些单位、跳过了什么，写入部分放在 savepoint 里，dry-run 只撤销这一段；勾选 apply 才真写。
+  - 以后新建的：`build_ai_recipe` 新建了带 USDA 营养的食材时，顺带批量调一次 `/v1/foods` 导份量（`usda.portions_for`，按 fdc_id 在 Redis 缓存 30 天）。和 E2 一样只是增强：没配 key、超时、出错都当作没有份量，不影响建菜谱，出错的结果也不缓存。
+  - 开发环境连不到 USDA（代理不放行），所以解析用照 FDC API 结构写的样例测试，真实结果以线上 dry-run 为准。
+- **AI 也能用**：palette 本来就会列出食材的内置单位，导入后 AI 能看到「large=50g」，可以写「2 large」。
+- **Trade-off**：多了一个外部调用（只在 AI 新建 USDA 食材时才调，有批量和缓存），换来内置食材开箱就有权威份量。没有迁移：复用 E1 的表。
+
 ---
 
 ## I 系列 — 库存与采购决策（Week 5+）
