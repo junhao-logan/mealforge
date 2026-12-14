@@ -376,7 +376,13 @@
     "invalidInputFields": "Invalid input: {{fields}}",
     "auth": {
       "invalid_token": "Your session is invalid or has expired. Please sign in again.",
-      "untrusted_party": "This sign-in isn't allowed from this site."
+      "untrusted_party": "This sign-in isn't allowed from this site.",
+      "not_authenticated": "Please sign in first."
+    },
+    "http": {
+      "not_found": "This page or endpoint doesn't exist.",
+      "method_not_allowed": "This action isn't supported here.",
+      "error": "Request failed ({{status}})."
     },
     "validation": {
       "date_range_inverted": "The end date can't be before the start date.",

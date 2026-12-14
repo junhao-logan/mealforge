@@ -6,6 +6,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import get_settings
+from app.core.error_handlers import install_error_handlers
 from app.health.router import router as health_router
 from app.ingredients.router import router as ingredients_router
 from app.inventory.router import router as inventory_router
@@ -38,6 +39,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="MealForge API", version="0.1.0", lifespan=lifespan)
+install_error_handlers(app)   # 框架报错也带错误码(F12)
 
 app.add_middleware(
     CORSMiddleware,

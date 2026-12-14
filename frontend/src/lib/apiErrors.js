@@ -78,7 +78,7 @@ export function parseApiError(data, status) {
         return { message, code: 'validation.invalid_input', params: { fields } }
     }
 
-    // FastAPI 自带的字符串 detail(如没带 token 的 403、未知路由 404)
+    // 字符串 detail: 框架报错后端已统一套上错误码(F12), 这里只是最后兜底(如代理层返回的非 JSON 错误)
     if (typeof d === 'string') return { message: d, code: null, params: {} }
 
     return { message: i18n.t('common.requestFailed', { status }), code: null, params: {} }

@@ -376,7 +376,13 @@
     "invalidInputFields": "输入不合法：{{fields}}",
     "auth": {
       "invalid_token": "登录状态无效或已过期，请重新登录。",
-      "untrusted_party": "不允许从此站点登录。"
+      "untrusted_party": "不允许从此站点登录。",
+      "not_authenticated": "请先登录。"
+    },
+    "http": {
+      "not_found": "请求的页面或接口不存在。",
+      "method_not_allowed": "此处不支持该操作。",
+      "error": "请求失败（{{status}}）。"
     },
     "validation": {
       "date_range_inverted": "结束日期不能早于开始日期。",

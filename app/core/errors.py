@@ -7,6 +7,8 @@
 
 - 所有错误码登记在 ERROR_CODES(唯一登记处); 未登记的码构造时直接报错。
 - 契约测试(tests/test_error_codes.py)核对: 每个码在 en / zh 都有翻译、源码里写的码都已登记。
+- 框架自己抛的字符串报错(没带 token 的 401、未知路由 404、方法不对的 405)由
+  app/core/error_handlers.py 按状态码套上错误码(F12, I18N-4), 响应格式与 AppError 一致。
 - Pydantic 校验的 422 不走这里, 保持 FastAPI 原格式(数组)。
 """
 
@@ -20,6 +22,11 @@ ERROR_CODES: dict[str, str] = {
     # ---- 认证 ----
     "auth.invalid_token": "JWT 验签失败或已过期(WSL 时钟漂移时常见)",
     "auth.untrusted_party": "token 的 azp 不在白名单",
+    "auth.not_authenticated": "没带 Authorization: Bearer 头(框架 401)",
+    # ---- 框架 HTTP 错误(F12) ----
+    "http.not_found": "路由不存在(框架 404)",
+    "http.method_not_allowed": "该路由不支持此 HTTP 方法(框架 405)",
+    "http.error": "其他框架 HTTP 错误(兜底); params: status",
     # ---- 通用校验 ----
     "validation.date_range_inverted": "结束日期早于开始日期",
     "validation.date_range_too_large": "日期范围超过上限; params: max_days",
@@ -81,3 +88,4 @@ class AppError(HTTPException):
             status_code=status_code,
             detail={"code": code, "message": message, "params": self.params},
         )
+

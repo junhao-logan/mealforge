@@ -53,10 +53,13 @@ def _flatten(tree: dict, prefix: str = "") -> set[str]:
     return keys
 
 
-# 源码里出现错误码的两种写法: AppError(<status>, "code", ...) 与 code="code"(带码的业务异常)
+# 源码里出现错误码的写法: AppError(<status>, "code", ...)、code="code"(带码的业务异常)、
+# 框架报错映射表的 `401: "code",` 与兜底 `.get(exc.status_code, "code")`(F12)
 _CODE_PATTERNS = [
     re.compile(r'AppError\(\s*[^,()]+,\s*"([a-z_]+\.[a-z_]+)"'),
     re.compile(r'\bcode="([a-z_]+\.[a-z_]+)"'),
+    re.compile(r'^\s*\d{3}: "([a-z_]+\.[a-z_]+)",', re.M),
+    re.compile(r'\.get\(exc\.status_code, "([a-z_]+\.[a-z_]+)"\)'),
 ]
 
 
@@ -127,6 +130,81 @@ async def test_error_response_shape(api_client):
         "message": "Meal plan 987654321 not found",
         "params": {"id": 987654321},
     }}
+
+
+# ---------- 框架报错也带错误码(F12) ----------
+
+@pytest.fixture
+async def anon_client():
+    """不带 token、也不绕过 auth 的客户端: 看框架自己抛的错。DB 依赖换成空的, 不碰数据库。"""
+    from httpx import ASGITransport, AsyncClient
+
+    from app.core.database import get_db
+    from app.main import app
+
+    async def _no_db():
+        yield None
+
+    app.dependency_overrides[get_db] = _no_db
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@ASYNC
+async def test_missing_token_has_code(anon_client):
+    r = await anon_client.get("/meal-plans")
+    assert r.status_code == 401
+    assert r.json() == {"detail": {
+        "code": "auth.not_authenticated", "message": "Not authenticated", "params": {},
+    }}
+    assert r.headers["www-authenticate"] == "Bearer"   # 原响应头保留
+
+
+@ASYNC
+async def test_unknown_route_has_code(anon_client):
+    r = await anon_client.get("/no-such-route")
+    assert r.status_code == 404
+    assert error_code(r) == "http.not_found"
+    assert r.json()["detail"]["message"] == "Not Found"
+
+
+@ASYNC
+async def test_wrong_method_has_code(anon_client):
+    r = await anon_client.delete("/")
+    assert r.status_code == 405
+    assert error_code(r) == "http.method_not_allowed"
+    assert r.headers["allow"] == "GET"
+
+
+@ASYNC
+async def test_other_framework_status_falls_back(anon_client):
+    """没列进映射表的状态码 → http.error, params 带 status。"""
+    from fastapi import HTTPException
+
+    from app.main import app
+
+    @app.get("/__f12_teapot")
+    async def _teapot():
+        raise HTTPException(status_code=418, detail="I'm a teapot")
+
+    try:
+        r = await anon_client.get("/__f12_teapot")
+    finally:
+        app.router.routes.pop()   # 别把测试路由留在全局 app 上
+    assert r.status_code == 418
+    assert r.json() == {"detail": {
+        "code": "http.error", "message": "I'm a teapot", "params": {"status": 418},
+    }}
+
+
+@ASYNC
+async def test_validation_422_keeps_fastapi_shape(api_client):
+    """Pydantic 校验 422 刻意不改(I18N-2): 仍是数组, 前端 parseApiError 单独处理。"""
+    client, _, _ = api_client
+    r = await client.get("/meal-plans/entries", params={"start": "not-a-date", "end": "x"})
+    assert r.status_code == 422
+    assert isinstance(r.json()["detail"], list)
 
 
 @ASYNC

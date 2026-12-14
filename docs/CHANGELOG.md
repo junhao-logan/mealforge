@@ -1017,3 +1017,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `.github/workflows/prod-readonly-check.yml`：flyctl 同上
 - 新增 `.github/dependabot.yml`（每月，github-actions + docker）
 - 测试 308（无变化）；决策 DEP14；BACKLOG F7 ✅
+
+## 2026-12-14 — F12：框架报错也带错误码
+
+- 新增 `app/core/error_handlers.py`（`install_error_handlers`，`main.py` 调用）：Starlette `HTTPException` 全局处理器，字符串 detail → 错误码，`AppError` 不变，保留原响应头
+- `app/core/errors.py`：登记 `auth.not_authenticated`、`http.not_found`、`http.method_not_allowed`、`http.error`（32 → 36 个码）
+- 前端 `en.json` / `zh.json`：`errors.auth.not_authenticated` + `errors.http.*`；`lib/apiErrors.js` 只改注释
+- `tests/test_error_codes.py`：静态扫描补映射表写法；+5 接口测试；测试 308 → 313；决策 I18N-4；BACKLOG F12 ✅
