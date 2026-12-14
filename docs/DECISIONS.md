@@ -1168,6 +1168,20 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
 - **顺序**：先上线白名单（PR #13）并确认登录正常，再上本条，否则线上会直接起不来。
 - **非生产**：`local` / `prod-test` / CI 保持「留空跳过」。
 
+### DEP14 — 构建工具链钉到不可变版本 + Dependabot 自动升级 ✅ 2026-12-14（BACKLOG F7）
+
+- **问题**：`uv.lock` 锁住了 Python 包，但构建链上 4 处「每次拿最新」：Dockerfile `uv:latest`；部署 job `superfly/flyctl-actions/setup-flyctl@master`（跟着第三方分支走）；该 action 默认装最新 flyctl CLI；CI `setup-uv@v5` 默认装最新 uv（CI 与 Docker 的 uv 可能不是同一版本）。同一个 commit 今天能部署、明天可能因上游发版变红，且分不清是自己代码还是上游的问题。
+- **决定**：
+  - Docker：`FROM ghcr.io/astral-sh/uv:0.13.15@sha256:9e1a…0027 AS uv`，再 `COPY --from=uv`。标签给人看，digest 给 Docker 用（两者都写时以 digest 为准）。单独成 FROM 阶段是为了让 Dependabot 识别
+  - 第三方 action（`astral-sh/setup-uv`、`superfly/flyctl-actions`）钉 **commit SHA**，行尾注释写版本（`# v5.4.2`、`# v1.6`）；`setup-uv` 保留 v5 系列，不顺带跨大版本
+  - 工具本身也固定：CI uv `version: "0.13.15"`（与 Docker 一致）；flyctl `version: "0.5.33"`（部署与只读诊断两个 workflow 一致）
+  - `.github/dependabot.yml`：每月检查 github-actions + docker，action 升级合成一个 PR；`python` 基础镜像只接受 3.12 补丁（DEP0）
+- **为什么 SHA / digest 而不是版本标签**：标签可以被改指（2025 年 tj-actions/changed-files 被入侵，攻击者把已有标签改指到恶意 commit，所有按标签引用的仓库都执行了恶意代码）；SHA / digest 是内容哈希，不可变。这也是 GitHub 安全加固指南与 OpenSSF Scorecard 的建议
+- **为什么 GitHub 官方 action（`actions/checkout`、`actions/setup-node`）保持 `@v4`**：GitHub 自己维护，风险低一档；一次只改一件事。Dependabot 已覆盖，以后想统一钉 SHA 只是改引用
+- **代价**：钉死的版本会变旧、漏掉安全修复 → 由 Dependabot 补；SHA 不可读 → 注释补；flyctl 太旧时 Fly 可能要求升级 → 合 Dependabot PR 即可
+- **备选（否决）**：只钉版本标签（可读但仍可变）；不加 Dependabot、手动升级（个人项目一定会忘）；`[tool.uv] required-version`（只约束本地，不解决 Docker / CI 拿最新）
+- **验证**：容器内用 uv 0.13.15 跑 `uv sync --locked`（锁文件未变）+ Docker 同款 `uv sync --frozen --no-dev --no-install-project` + ruff + 迁移 + 308 测试；digest 由 ghcr.io 清单接口取得；部署步骤只在 main 上跑，合并后确认
+
 ## Week 11 部署收尾（2026-08-23）
 
 **全部完成**：后端 Fly（https://mealforge.fly.dev）+ 前端 Cloudflare Pages
