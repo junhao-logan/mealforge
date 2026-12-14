@@ -1,5 +1,5 @@
 // src/components/recipes/GenerateRecipeDialog.jsx
-// AI 生成菜谱弹窗: 填偏好(全可选) → POST /recipes/generate → AI 从库存现编
+// AI 生成菜谱弹窗: 选食材来源 + 填偏好(全可选) → POST /recipes/generate → AI 现编并保存
 import { ChefHat, Sparkles } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
+import { SrcBtn } from '@/components/common/SrcBtn'
 
 // value 传给后端/AI(保持中文, 供 prompt 使用); labelKey 仅 UI 显示
 const GOALS = [
@@ -29,9 +30,11 @@ export function GenerateRecipeDialog({ onGenerated }) {
     const [cuisine, setCuisine] = useState('')
     const [goal, setGoal] = useState('')
     const [servings, setServings] = useState('')
+    // 食材来源: 'any'=不限(库存为空也能生成, 可新建食材) | 'inventory'=只用库存
+    const [ingredientSource, setIngredientSource] = useState('any')
 
     function reset() {
-        setFreeText(''); setCuisine(''); setGoal(''); setServings(''); setError(null)
+        setFreeText(''); setCuisine(''); setGoal(''); setServings(''); setIngredientSource('any'); setError(null)
     }
 
     async function generate() {
@@ -39,7 +42,7 @@ export function GenerateRecipeDialog({ onGenerated }) {
             setSubmitting(true)
             setError(null)
             // 全可选: 只传填了的
-            const body = {}
+            const body = { ingredient_source: ingredientSource }
             if (freeText.trim()) body.free_text = freeText.trim()
             if (cuisine.trim()) body.cuisine = cuisine.trim()
             if (goal) body.goal = goal
@@ -84,6 +87,21 @@ export function GenerateRecipeDialog({ onGenerated }) {
                     <p className="text-sm text-slate-500">
                         {t('recipes.aiDesc')}
                     </p>
+
+                    <div>
+                        <label className="mb-1 block text-sm font-medium text-slate-700">{t('recipes.ingredientSource')}</label>
+                        <div className="flex gap-2">
+                            <SrcBtn active={ingredientSource === 'any'} onClick={() => setIngredientSource('any')}>
+                                {t('recipes.srcAny')}
+                            </SrcBtn>
+                            <SrcBtn active={ingredientSource === 'inventory'} onClick={() => setIngredientSource('inventory')}>
+                                {t('recipes.srcInventory')}
+                            </SrcBtn>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-400">
+                            {t(ingredientSource === 'any' ? 'recipes.srcAnyHint' : 'recipes.srcInventoryHint')}
+                        </p>
+                    </div>
 
                     <div>
                         <label className="mb-1 block text-sm font-medium text-slate-700">{t('recipes.freeText')}</label>

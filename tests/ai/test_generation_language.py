@@ -5,7 +5,7 @@ import pytest
 import app.ai.services as svc
 from app.ai.client import AiResult
 from app.ai.prompts import build_meal_plan_message, build_user_message, language_instruction
-from app.ai.services import _inventory_catalog, generate_recipe
+from app.ai.services import _ingredient_palette, _inventory_ingredient_ids, generate_recipe
 from tests.factories import make_ingredient, make_stock, make_user
 
 ASYNC = pytest.mark.asyncio(loop_scope="session")
@@ -24,7 +24,7 @@ def test_language_instruction_uses_readable_name():
 
 
 def test_recipe_prompt_has_language_line_only_when_given():
-    ings = [{"id": 1, "name": "番茄", "category": None}]
+    ings = [{"id": 1, "name": "番茄", "unit": "g"}]
     assert "【语言】" not in build_user_message(ings)          # 旧客户端: 行为不变
     assert "English" in build_user_message(ings, language="en")
 
@@ -37,14 +37,16 @@ def test_meal_plan_prompt_shares_language_line():
 # ---------- grounding / 端到端 ----------
 
 @ASYNC
-async def test_inventory_catalog_names_follow_language(db):
-    """中文生成时 AI 看到中文名; 英文 / 不给语言时看到规范名。"""
+async def test_stock_palette_names_follow_language(db):
+    """「只用库存」的 grounding = 限定库存的 palette: 中文生成时 AI 看到中文名。"""
     user = await make_user(db, clerk="u_lang_catalog")
     ing = await make_ingredient(db, "spinach l", name_i18n={"zh": "菠菜l"})
     await make_stock(db, user, ing, 300)
+    stock = await _inventory_ingredient_ids(db, user.id)
 
     async def names(lang):
-        return {c["id"]: c["name"] for c in await _inventory_catalog(db, user.id, lang)}
+        palette = await _ingredient_palette(db, user.id, only_ids=stock, language=lang)
+        return {c["id"]: c["name"] for c in palette}
 
     assert (await names("zh"))[ing.id] == "菠菜l"
     assert (await names("en"))[ing.id] == "spinach l"
@@ -63,14 +65,14 @@ async def test_generate_recipe_passes_language_and_neutral_variant_name(db, monk
         seen["prompt"] = prompt
         return AiResult(tool_input={
             "name": "番茄炒蛋", "servings": 1, "instructions": "炒",
-            "ingredients": [{"ingredient_id": ing.id, "amount_grams": 200}],
+            "ingredients": [{"ingredient_id": ing.id, "amount": 200}],
         }, input_tokens=10, output_tokens=10)
     monkeypatch.setattr(svc, "generate_recipe_raw", fake_raw)
 
     recipe = await generate_recipe(db, user, language="zh")
 
     assert "简体中文" in seen["prompt"]
-    assert f"id={ing.id}: 番茄l" in seen["prompt"]
+    assert f"ingredient_id={ing.id}: 番茄l" in seen["prompt"]
     assert recipe.variants[0].name == "AI"
 
 
@@ -85,7 +87,7 @@ async def test_generate_endpoint_accepts_language(api_client, monkeypatch):
         seen["prompt"] = prompt
         return AiResult(tool_input={
             "name": "Rice bowl", "servings": 1, "instructions": "cook",
-            "ingredients": [{"ingredient_id": ing.id, "amount_grams": 150}],
+            "ingredients": [{"ingredient_id": ing.id, "amount": 150}],
         }, input_tokens=10, output_tokens=10)
     monkeypatch.setattr(svc, "generate_recipe_raw", fake_raw)
 

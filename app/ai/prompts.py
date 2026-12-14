@@ -5,9 +5,9 @@ from __future__ import annotations
 SYSTEM_PROMPT = (
     "你是一个营养菜谱生成助手。根据用户需求生成一个可行的菜谱。\n"
     "严格约束:\n"
-    "1. 只能使用【可用食材】清单里的食材, 用其 ingredient_id 引用, "
-    "绝不使用清单外的食材。\n"
-    "2. 用量填克数(amount_grams)。\n"
+    "1. 配料优先用【可用食材】清单里的食材, 用其 ingredient_id 引用, "
+    "用量(amount)按清单里标的该食材单位(可小数如 0.5)。\n"
+    "2. 能否新建清单外的食材以【食材来源】为准; 不允许时绝不使用清单外的食材。\n"
     "3. 必须调用 save_recipe 工具返回结果, 不要用自然语言回复。"
 )
 
@@ -25,30 +25,32 @@ def language_instruction(language: str | None) -> str | None:
     return f"\n【语言】: 菜谱名、做法、新食材名等所有生成文字都用{name}。"
 
 
-def build_ingredient_catalog(ingredients: list[dict]) -> str:
-    """把可用食材清单(grounding 数据)拼成紧凑文本。
-    每项只给 id + 名字(+分类), 不给营养详情 —— 省 input token。
-    ingredients: [{"id": int, "name": str, "category": str | None}, ...]
-    """
-    lines = []
-    for ing in ingredients:
-        cat = f" ({ing['category']})" if ing.get("category") else ""
-        lines.append(f"- id={ing['id']}: {ing['name']}{cat}")
-    return "\n".join(lines)
-
-
 def build_user_message(
     ingredients: list[dict],
     *,
+    allow_new: bool = False,
     free_text: str | None = None,
     cuisine: str | None = None,
     goal: str | None = None,
     servings: int | None = None,
     language: str | None = None,
 ) -> str:
-    """拼用户侧 prompt: 可用食材(grounding) + 结构化选项 + 一句自由文本。
+    """拼单菜谱 prompt: 可用食材(grounding, 带单位) + 食材来源 + 结构化选项 + 一句自由文本。
+    ingredients: [{"id", "name", "unit"}] —— 与周计划现编同一份 palette 格式。
+    allow_new: 食材来源 = 不限时可新建清单外食材(给 names + per100g, 按克)。
     language 给定时要求所有生成文字用该语言(F11); 食材名由调用方按同一语言挑好。"""
-    parts = ["【可用食材】(只能用这些, 用 id 引用):", build_ingredient_catalog(ingredients)]
+    parts = [
+        "【可用食材】(用 ingredient_id 引用, 用量按括号里的单位):",
+        build_ingredient_palette(ingredients) or "(暂无)",
+    ]
+    if allow_new:
+        parts.append(
+            "\n【食材来源】: 不限。优先用上面清单里的食材(营养数据准确); "
+            "清单里确实没有的才用 new_name 新建, 用量按克, 并给 per100g 营养估算, "
+            "同时在 names 里给出它的英文名(en)和简体中文名(zh)。"
+        )
+    else:
+        parts.append("\n【食材来源】: 只用库存。只能用上面清单里的食材, 不得新建。")
 
     constraints = []
     if cuisine:

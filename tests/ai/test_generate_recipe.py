@@ -27,7 +27,7 @@ def _fake_result(ingredient_id, name="AI 番茄菜", amount=200):
             "cuisine": "chinese",
             "servings": 2,
             "instructions": "step 1\nstep 2",
-            "ingredients": [{"ingredient_id": ingredient_id, "amount_grams": amount}],
+            "ingredients": [{"ingredient_id": ingredient_id, "amount": amount}],
         },
         input_tokens=1500,
         output_tokens=600,

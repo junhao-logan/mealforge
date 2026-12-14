@@ -8,6 +8,8 @@ day_offset: 相对 start_date 的偏移(0=第一天)。meal_type: 请求指定�
 或现编新菜谱(new_recipe)。new_recipe 的配料要么引用可用食材 id, 要么给 new_name 新建。
 """
 
+from app.ai.recipe_tool import INGREDIENT_LINE_SCHEMA  # 与单菜谱共用配料行
+
 SAVE_MEAL_PLAN_TOOL = {
     "name": "save_meal_plan",
     "description": (
@@ -52,45 +54,7 @@ SAVE_MEAL_PLAN_TOOL = {
                                 },
                                 "ingredients": {
                                     "type": "array",
-                                    "items": {
-                                        "type": "object",
-                                        "properties": {
-                                            "ingredient_id": {
-                                                "type": "integer",
-                                                "description": "引用可用食材清单里的 id(优先)",
-                                            },
-                                            "new_name": {
-                                                "type": "string",
-                                                "description": "清单没有才用: 新食材名(按语言)",
-                                            },
-                                            "names": {
-                                                "type": "object",
-                                                "description": (
-                                                    "仅新食材: 它在各语言里的名字(F10), "
-                                                    "en 和 zh 都给; 与 new_name 指同一种食材"
-                                                ),
-                                                "properties": {
-                                                    "en": {"type": "string"},
-                                                    "zh": {"type": "string"},
-                                                },
-                                            },
-                                            "amount": {
-                                                "type": "number",
-                                                "description": "用量: 已有食材按其单位; 新食材按克",
-                                            },
-                                            "per100g": {
-                                                "type": "object",
-                                                "description": "仅新食材: 每 100g 营养估算",
-                                                "properties": {
-                                                    "calories": {"type": "number"},
-                                                    "protein": {"type": "number"},
-                                                    "carbs": {"type": "number"},
-                                                    "fat": {"type": "number"},
-                                                },
-                                            },
-                                        },
-                                        "required": ["amount"],
-                                    },
+                                    "items": INGREDIENT_LINE_SCHEMA,
                                     "minItems": 1,
                                 },
                             },

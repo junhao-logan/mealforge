@@ -22,7 +22,7 @@ async def test_generate_endpoint_success(api_client, monkeypatch):
     async def fake_raw(prompt):
         return AiResult(tool_input={
             "name": "番茄料理", "servings": 2, "instructions": "做",
-            "ingredients": [{"ingredient_id": tomato.id, "amount_grams": 200}],
+            "ingredients": [{"ingredient_id": tomato.id, "amount": 200}],
         }, input_tokens=1000, output_tokens=500)
     monkeypatch.setattr(svc, "generate_recipe_raw", fake_raw)
 
