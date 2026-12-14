@@ -26,9 +26,64 @@ from app.ingredients.units import (
     attach_custom_units,
     derive_amount_from_nutrition,
 )
+from app.inventory.models import InventoryTransaction
 from app.users.models import User
 
 router = APIRouter(prefix="/ingredients", tags=["ingredients"])
+
+# 算「使用」的流水(I20): 入库 + 完成餐次扣减。撤销(meal_reversal / reversal_lost)不算
+USAGE_REASONS = ("purchase", "meal_consumption")
+
+
+def _last_used_subquery(user_id):
+    """当前用户每个食材最后一次使用时间(I20)。
+    读现有库存流水, 走 (user_id, ingredient_id, occurred_at) 复合索引, 不加表不迁移。"""
+    return (
+        select(
+            InventoryTransaction.ingredient_id,
+            func.max(InventoryTransaction.occurred_at).label("last_used_at"),
+        )
+        .where(
+            InventoryTransaction.user_id == user_id,
+            InventoryTransaction.reason.in_(USAGE_REASONS),
+        )
+        .group_by(InventoryTransaction.ingredient_id)
+        .subquery("last_used")
+    )
+
+
+async def _list_recent_unfiltered(
+    db: AsyncSession, user_id, base, skip: int, limit: int
+) -> list[Ingredient]:
+    """不搜索时的「最近使用」(I20), 结果与左连接 + ORDER BY 一样, 但不排序全表。
+
+    一条 SQL 的写法要把全部可见食材(10 万级)连上使用时间再排序, 取前 50 也得全排。
+    拆成两段: ① 用过的(流水 90 天保留, 最多几百个)按最后使用时间排;
+    ② 不够一页再补没用过的, 按 id 倒序走主键索引, 取够即停。分页语义不变。"""
+    last_used = _last_used_subquery(user_id)
+    used_stmt = base.join(last_used, last_used.c.ingredient_id == Ingredient.id)
+    used = list((await db.execute(
+        used_stmt.order_by(last_used.c.last_used_at.desc(), Ingredient.id.desc())
+        .offset(skip).limit(limit)
+    )).scalars().all())
+    if len(used) == limit:
+        return used
+
+    # ② 的偏移: 本页已有用过的 → 从头补; 整页越过了用过的 → 减掉用过的总数
+    if used:
+        unused_skip = 0
+    else:
+        n_used = (await db.execute(
+            select(func.count()).select_from(used_stmt.subquery())
+        )).scalar_one()
+        unused_skip = max(skip - n_used, 0)
+    unused = (await db.execute(
+        base.outerjoin(last_used, last_used.c.ingredient_id == Ingredient.id)
+        .where(last_used.c.ingredient_id.is_(None))
+        .order_by(Ingredient.id.desc())
+        .offset(unused_skip).limit(limit - len(used))
+    )).scalars().all()
+    return used + list(unused)
 
 
 @router.get("", response_model=list[IngredientRead])
@@ -41,7 +96,7 @@ async def list_ingredients(
     limit: int = Query(20, ge=1, le=100),
     # name 过滤: 可选, 规范名或任一译名包含该词(D-P6); 一条都没有时英文词走拼写容错
     name: str | None = Query(None, min_length=1),
-    # 排序: 'recent'(最近添加, id 倒序) / 'name'(字母 A-Z); 其他/缺省 = id 升序(旧行为)
+    # 排序: 'recent'(最近使用, I20) / 'name'(字母 A-Z); 其他/缺省 = id 升序(旧行为)
     sort: str | None = Query(None),
     # 范围: 'mine'(只看自己建的) / 'all'(缺省, 可见性过滤)
     scope: str | None = Query(None),
@@ -61,14 +116,23 @@ async def list_ingredients(
         stmt = stmt.where(name_contains(name)).order_by(name_match_rank(name))
 
     # 排序(补 id 兜底保证全序稳定分页)
-    if sort == "recent":
-        stmt = stmt.order_by(Ingredient.id.desc())          # 最近添加
-    elif sort == "name":
-        # 字母序; 带 lang 时按该语言的译名(I18N-3)
-        stmt = stmt.order_by(localized_sort_key(lang).asc(), Ingredient.id.asc())
+    if sort == "recent" and not name:
+        # 打开弹窗的默认请求: 拆两段查, 不对全部可见食材排序(I20)
+        rows = await _list_recent_unfiltered(db, user.id, stmt, skip, limit)
     else:
-        stmt = stmt.order_by(Ingredient.id)                 # 缺省: id 升序(旧行为)
-    rows = list((await db.execute(stmt.offset(skip).limit(limit))).scalars().all())
+        if sort == "recent":
+            # 最近使用(I20): 用过的按最后入库 / 餐次扣减时间倒序; 没用过的排后面, 按 id 倒序。
+            # 搜索时候选已被 trigram 索引缩小, 直接左连接排序即可
+            last_used = _last_used_subquery(user.id)
+            stmt = stmt.outerjoin(last_used, last_used.c.ingredient_id == Ingredient.id).order_by(
+                last_used.c.last_used_at.desc().nulls_last(), Ingredient.id.desc()
+            )
+        elif sort == "name":
+            # 字母序; 带 lang 时按该语言的译名(I18N-3)
+            stmt = stmt.order_by(localized_sort_key(lang).asc(), Ingredient.id.asc())
+        else:
+            stmt = stmt.order_by(Ingredient.id)                 # 缺省: id 升序(旧行为)
+        rows = list((await db.execute(stmt.offset(skip).limit(limit))).scalars().all())
 
     if name and not rows and skip == 0 and fuzzy_eligible(name):
         # 拼写容错兜底(D-P6): 一条都没搜到才启用, 按相似度排; 响应头告诉前端「这是相近结果」
