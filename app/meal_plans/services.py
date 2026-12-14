@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import defaultdict
 from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
@@ -32,6 +33,42 @@ def line_demand(ri: RecipeIngredient, entry: MealPlanEntry) -> Decimal:
     "做几份 vs 吃几份"时, 变化只落在这里。
     """
     return ri.quantity_grams * entry.servings
+
+
+async def ingredients_by_variant(
+    db: AsyncSession, variant_ids,
+) -> dict[int, list[RecipeIngredient]]:
+    """一条 IN 批量拉这些 variant 的配料 → {variant_id: [配料]}, 每组按配料 id(= 配方顺序)。
+
+    需求构建的共享前半段(F6): 采购缺口 / 库存预留视图 / 完成扣库存都先走这里, 再逐餐 entry_demand。
+    """
+    from app.recipes.models import RecipeIngredient  # 运行时才需要; 顶层只做类型标注(避免耦合/环)
+
+    by_variant: dict[int, list[RecipeIngredient]] = defaultdict(list)
+    ids = set(variant_ids)
+    if not ids:
+        return by_variant
+    rows = (await db.execute(
+        select(RecipeIngredient)
+        .where(RecipeIngredient.recipe_variant_id.in_(ids))
+        .order_by(RecipeIngredient.id)
+    )).scalars().all()
+    for ri in rows:
+        by_variant[ri.recipe_variant_id].append(ri)
+    return by_variant
+
+
+def entry_demand(ris, entry: MealPlanEntry) -> dict[int, Decimal]:
+    """一餐的食材需求(克) → {ingredient_id: 克}; 同一食材在配方里出现多次时合并, 保持配方顺序。
+
+    **不量化**: 量化到 0.01 的时机由调用方决定(F6 故意保留的差异) ——
+      · 预留视图 / 完成扣减: 每餐每食材各自量化(两边数字一致, 防「完成 → 撤销」凭空多 0.01)
+      · 采购缺口: 先跨餐加总, 比较时再量化
+    """
+    needs: dict[int, Decimal] = {}
+    for ri in ris:
+        needs[ri.ingredient_id] = needs.get(ri.ingredient_id, Decimal("0")) + line_demand(ri, entry)
+    return needs
 
 
 async def get_or_create_default_plan(

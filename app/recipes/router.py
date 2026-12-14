@@ -22,10 +22,9 @@ from app.recipes.schemas import (
     RecipeRecommendation,
 )
 from app.recipes.services import (
-    compute_variant_nutrition,
+    build_variant,
     recipe_visible_to,
     recommend_recipes,
-    resolve_quantity,
 )
 from app.users.models import User
 
@@ -63,35 +62,20 @@ async def create_recipe(
         created_by_user_id=user.id,
     )
 
-    # 2. 建第一个 Variant
-    v = payload.variant
-    variant = RecipeVariant(
-        name=v.name, purpose_tag=v.purpose_tag, extra_notes=v.extra_notes,
-        instructions=v.instructions, cooking_time_minutes=v.cooking_time_minutes,
-        difficulty=v.difficulty, servings=v.servings,
-    )
-
-    # 3. 逐条配料: 查食材 → D5 换算克 → 建 RecipeIngredient
-    #    先把要用的食材一次性查出来(避免循环里逐条查 = N+1)
+    # 2. 配料要用的食材一次性查出来(避免循环里逐条查 = N+1)
     #    只能引用自己看得见的食材(I11): 别人的私有食材一律 404
+    v = payload.variant
     ing_map = await ensure_visible_ingredients(
         db, user.id, [ri.ingredient_id for ri in v.ingredients]
     )
 
-    for ri in v.ingredients:
-        ingredient = ing_map[ri.ingredient_id]
-        quantity = resolve_quantity(ingredient, ri.input_amount, ri.input_unit)
-        recipe_ing = RecipeIngredient(
-            ingredient_id=ingredient.id,
-            quantity_grams=quantity,
-            input_amount=ri.input_amount,
-            input_unit=ri.input_unit,
-        )
-        recipe_ing.ingredient = ingredient  # 关联对象, 供聚合读 per-100g
-        variant.ingredients.append(recipe_ing)
-
-    # 4. D6 聚合营养, 写回 variant 缓存列
-    compute_variant_nutrition(variant)
+    # 3-4. 建第一个 Variant: 逐条 D5 换算克 → RecipeIngredient → D6 聚合营养(build_variant)
+    variant = build_variant(
+        [(ing_map[ri.ingredient_id], ri.input_amount, ri.input_unit) for ri in v.ingredients],
+        name=v.name, purpose_tag=v.purpose_tag, extra_notes=v.extra_notes,
+        instructions=v.instructions, cooking_time_minutes=v.cooking_time_minutes,
+        difficulty=v.difficulty, servings=v.servings,
+    )
 
     # 5. 串起来, 一个事务提交(全成功或全回滚)
     variant.recipe = recipe

@@ -8,15 +8,11 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
+import { PICKER_ZONE_KEYS, zoneOf, zoneOptions } from '@/lib/inventoryView'
 import { unitLabel } from '@/lib/units'
 
 // 储存区: value 存后端, labelKey 显示('' = 未指定)
-const ZONES = [
-    { value: 'fridge', labelKey: 'inventory.zoneFridge' },
-    { value: 'pantry', labelKey: 'inventory.zonePantry' },
-    { value: 'freezer', labelKey: 'inventory.zoneFreezer' },
-    { value: '', labelKey: 'inventory.zoneUnspecified' },
-]
+const ZONES = zoneOptions(PICKER_ZONE_KEYS)
 
 export function EditInventoryDialog({ item, name, unit, onClose }) {
     const { t } = useTranslation()
@@ -41,7 +37,7 @@ function EditInventoryForm({ item, unit, onClose }) {
     ))
     const [expiresAt, setExpiresAt] = useState(() => item?.expires_at || '')
     const [location, setLocation] = useState(() => (
-        ['fridge', 'freezer', 'pantry'].includes(item?.location) ? item.location : ''
+        zoneOf(item?.location) !== 'unzoned' ? item.location : ''
     ))
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)

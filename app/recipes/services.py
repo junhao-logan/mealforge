@@ -101,6 +101,28 @@ def compute_variant_nutrition(variant: RecipeVariant) -> None:
     from datetime import datetime
     variant.nutrition_computed_at = datetime.now(UTC)
 
+
+def build_variant(lines, **fields) -> RecipeVariant:
+    """建一个 variant(含配料行)并算好营养缓存列(D6)。手动建菜谱 / AI 建菜谱共用(F6)。
+
+    lines: [(ingredient, input_amount, input_unit)] —— ingredient 须已查出且调用方已做可见性校验。
+    fields: RecipeVariant 自身字段(name / instructions / servings ...), 原样传给构造函数。
+    每行经 resolve_quantity 换算成规范单位量(D5, 超大输入 422); 不挂 recipe、不 add、不 flush,
+    由调用方决定事务边界。
+    """
+    variant = RecipeVariant(**fields)
+    for ingredient, amount, unit in lines:
+        ri = RecipeIngredient(
+            ingredient_id=ingredient.id,
+            quantity_grams=resolve_quantity(ingredient, amount, unit),
+            input_amount=amount,
+            input_unit=unit,
+        )
+        ri.ingredient = ingredient   # 关联对象, 供营养聚合读 per-基准 营养
+        variant.ingredients.append(ri)
+    compute_variant_nutrition(variant)
+    return variant
+
 async def recommend_recipes(
     db: AsyncSession, user, *, max_missing: int = 2
 ) -> list[dict]:

@@ -5,17 +5,14 @@ import { Link } from 'react-router'
 
 import { MacroCard } from '@/components/dashboard/MacroCard'
 import { MealEntryCard } from '@/components/mealplan/MealEntryCard'
-import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
+import { useEntryCompletion } from '@/hooks/useEntryCompletion'
 import { useEntryDelete } from '@/hooks/useEntryDelete'
-import { api } from '@/lib/api'
 import { fullDate, toISO } from '@/lib/dateRange'
-import { reportRestockLosses } from '@/lib/restock'
 import { localName } from '@/lib/localName'
 
 export function DashboardPage() {
     const { t } = useTranslation()   // 组件随语言切换重渲染, fullDate 跟着换语言
-    const { call } = useApi()
     const today = new Date()
     const todayISO = toISO(today)
     const dateStr = fullDate(today)
@@ -33,28 +30,8 @@ export function DashboardPage() {
     // 库存条目自带 ingredient_name, 不再额外拉有 100 条上限的 /ingredients
     const expiring = (inventoryQ.data || []).filter((it) => it.expiry_status === 'expiring')
 
-    async function handleComplete(entry) {
-        try {
-            const res = await call(
-                api.patch,
-                `/meal-plans/${entry.plan_id}/entries/${entry.id}/complete`,
-            )
-            if (res?.shortfalls?.length > 0) {
-                alert(t('meal.shortStock', { count: res.shortfalls.length }))
-            }
-        } catch (e) {
-            alert(e.message || t('meal.completeFailed'))
-        }
-    }
-
-    async function handleUncomplete(entry) {
-        try {
-            const res = await call(api.patch, `/meal-plans/${entry.plan_id}/entries/${entry.id}/uncomplete`)
-            reportRestockLosses(res, t)
-        } catch (e) {
-            alert(e.message || t('meal.uncompleteFailed'))
-        }
-    }
+    // 完成 / 撤销完成(F6 共用); 短缺提示文案本页自己定
+    const { handleComplete, handleUncomplete } = useEntryCompletion('meal.shortStock')
 
     // A5: 已完成的餐次删除时问要不要退回库存(见 useEntryDelete); 写完缓存自动失效, 不用手动刷新
     const { requestDelete, dialog: deleteDialog } = useEntryDelete()

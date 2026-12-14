@@ -31,9 +31,8 @@ from app.inventory.models import InventoryItem
 from app.meal_plans.schemas import AMOUNT_MAX
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
 from app.recipes.services import (
-    compute_variant_nutrition,
+    build_variant,
     recipe_visible_to,
-    resolve_quantity,
 )
 
 
@@ -302,23 +301,15 @@ async def build_ai_recipe(
         source="ai_generated", visibility="private", created_by_user_id=user.id,
         ai_generation_log_id=log_id,
     )
-    variant = RecipeVariant(
+    variant = build_variant(
+        resolved,
         # 「AI」: 中英界面通用(F11)
         name="AI", instructions=nr["instructions"],
         cooking_time_minutes=nr.get("cooking_time_minutes"),
         difficulty=nr.get("difficulty"),
         # servings 是整数列: 0.5 之类四舍五入, 至少 1 份(int() 会把 0.5 截成 0)
         servings=max(1, round(float(nr.get("servings") or 1))),
-    )
-    for ing, amount, unit in resolved:
-        qty = resolve_quantity(ing, amount, unit)
-        ri = RecipeIngredient(
-            ingredient_id=ing.id, quantity_grams=qty,
-            input_amount=amount, input_unit=unit,
-        )
-        ri.ingredient = ing               # 供营养聚合读 per-基准 营养
-        variant.ingredients.append(ri)
-    compute_variant_nutrition(variant)    # 复用现有聚合(D6)
+    )   # 配料换算 + 营养聚合(D6), 与手动建菜谱共用(F6)
     variant.recipe = recipe
     db.add(recipe)
     await db.flush()
