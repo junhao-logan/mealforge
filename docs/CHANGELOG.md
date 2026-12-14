@@ -1088,3 +1088,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测速：`scripts/bench/seed.py` 加 2000 条流水（放在最后生成，其余数据与旧基线一致）；`scripts/bench/run.py` 加「食材浏览 · 最近使用(打开弹窗)」场景和 EXPLAIN；结果见 BENCHMARKS 第 4 节，原始数据 `docs/bench/recent_usage*.json`
 - 测试 +9（`tests/ingredients/test_list_sort_scope.py`）；346 → 355。没有迁移
 - 决策：DECISIONS I20
+
+## 2026-12-14 — 采购结算可选单位（E5 / I21）
+
+- 后端：清单条目响应加 `unit_options` / `allowed_units`（`ingredient_briefs` 新增 `with_units`，按当前用户挂私人单位）；`mark_item_purchased` 先入库再标记已购
+- 前端：清单行数量框旁的单位改成 `UnitSelect`，预填量随单位换算（`lib/units.js` 新增 `unitSourceOf` / `convertAmount`）；结算弹窗显示「≈ 规范量」；「已买」按用户填的单位显示（`lib/shoppingView.js`）
+- 测试 +3（`tests/shopping/test_purchase_units.py`）；355 → 358。没有迁移，没有新文案 key
+- 决策：DECISIONS I21。**BACKLOG E5 完成**
