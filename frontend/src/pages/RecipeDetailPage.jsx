@@ -88,7 +88,7 @@ function VariantSection({ variant: v }) {
             </div>
 
             {/* 营养 */}
-            <div className="mb-5 grid grid-cols-4 gap-3">
+            <div className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
                 <NutritionStat label={t('macro.calories')} value={v.total_calories} unit="kcal" icon={Flame} />
                 <NutritionStat label={t('macro.protein')} value={v.total_protein_g} unit="g" />
                 <NutritionStat label={t('macro.carbs')} value={v.total_carbs_g} unit="g" />
