@@ -37,10 +37,10 @@ jobs:
       DATABASE_URL: postgresql+asyncpg://mealforge:mealforge@localhost:5432/mealforge_test
       CLERK_ISSUER: https://ci.placeholder.test
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Install uv
         # 第三方 action 钉 commit SHA(标签可被改指, SHA 不可变), 注释标明对应版本; Dependabot 会连注释一起升级(DEP14)
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           # 不写则装最新 uv。与 Dockerfile 的 uv 镜像版本保持一致
           version: "0.13.15"
@@ -67,8 +67,8 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -95,7 +95,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: true
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Set up flyctl
         # 原为 @master(跟着上游分支走)。钉 SHA + 固定 CLI 版本(不写 version 会装最新 flyctl), 见 DEP14
         uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1.6
