@@ -1120,3 +1120,14 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 新文案 key：`common.edit`、`units.editTitle`、`units.editHint`、`units.saveEdit`（en + zh）
 - 测试 +5（`tests/ingredients/test_multi_unit.py`）；365 → 370。没有迁移。电脑宽屏和 iPhone 宽度都截图检查过
 - 决策：DECISIONS 修订 9。**BACKLOG E4 完成**
+
+## 2026-12-14 — USDA 份量导成内置单位（E6 / 修订 10）
+
+- 新增 `app/ingredients/usda_portions.py`：`parse_portions`（白名单单位词、每 1 个折算、优先无修饰语）+ `import_builtin_units`（写内置单位，同名跳过，只处理 g 食材）
+- `app/ai/usda.py`：`fetch_foods`（`POST /v1/foods`，20 个一批）+ `portions_for`（Redis 缓存 30 天，出错降级）
+- `app/ai/services.py`：`build_ai_recipe` 新建带 USDA 营养的食材后顺带导份量
+- `app/ingredients/units.py`：同名时私人单位优先于内置单位
+- 运维：`app/ops/import_usda_portions.py`（默认 dry-run，`--apply` 才写）+ workflow `prod-usda-portions.yml`（手动触发，在 Fly 机器内跑）
+- 前端：`lib/units.js` 加 large / medium / small 的中英文案（大个 / 中个 / 小个）
+- 测试 +11（`tests/ingredients/test_usda_portions.py`），`test_usda.py` / `test_dedupe_kcal_gap.py` 的假 USDA 补上 `fetch_foods`；370 → 381。没有迁移
+- 决策：DECISIONS 修订 10。线上导入结果待 dry-run 后补记

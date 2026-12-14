@@ -30,6 +30,10 @@ def fake_usda(monkeypatch):
     monkeypatch.setattr(usda, "cache_get", get)
     monkeypatch.setattr(usda, "cache_set", set_)
     monkeypatch.setattr(usda, "_search", search)
+
+    async def foods(fdc_ids):          # 份量(E6): 不关心
+        return []
+    monkeypatch.setattr(usda, "fetch_foods", foods)
     return state
 
 

@@ -47,6 +47,8 @@ const ZH_LABELS = {
     g: '克', ml: '毫升', kg: '千克', l: '升',
     piece: '个', cup: '杯', block: '块', slice: '片', clove: '瓣',
     tbsp: '汤匙', tsp: '茶匙',
+    // USDA 份量导入的内置单位(E6): 鸡蛋 1 large = 50 g
+    large: '大个', medium: '中个', small: '小个',
 }
 for (const u of FOOD_UNITS) ZH_LABELS[u.value] = u.label
 
@@ -55,6 +57,7 @@ const EN_LABELS = {
     g: 'g', ml: 'ml', kg: 'kg', l: 'L',
     piece: 'piece', cup: 'cup', block: 'chunk', slice: 'slice', clove: 'clove',
     tbsp: 'tbsp', tsp: 'tsp',
+    large: 'large', medium: 'medium', small: 'small',
     个: 'piece', 只: 'whole', 根: 'stick', 片: 'slice', 块: 'chunk', 瓣: 'clove',
     颗: 'piece', 粒: 'grain', 条: 'strip', 张: 'sheet', 份: 'portion', 袋: 'bag',
     包: 'pack', 盒: 'box', 罐: 'can', 瓶: 'bottle', 桶: 'tub', 杯: 'cup', 碗: 'bowl',

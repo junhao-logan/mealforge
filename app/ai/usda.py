@@ -11,7 +11,9 @@ AI 新建食材时, 用它的英文名搜 FoodData Central(只搜 Foundation + S
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from decimal import Decimal
 
 import httpx
 
@@ -25,13 +27,17 @@ from app.ingredients.seed_ingredients import (
     NUTRIENT_FAT,
     NUTRIENT_PROTEIN,
 )
+from app.ingredients.usda_portions import parse_portions
 
 logger = logging.getLogger(__name__)
 
 SEARCH_URL = "https://api.nal.usda.gov/fdc/v1/foods/search"
+FOODS_URL = "https://api.nal.usda.gov/fdc/v1/foods"
+FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
+PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
 
 
 @dataclass(frozen=True)
@@ -104,3 +110,56 @@ async def lookup(name: str | None) -> UsdaMatch | None:
         return None
     await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
     return match
+
+
+# ── 份量(E6, 修订 10)──
+
+async def fetch_foods(fdc_ids: list[str]) -> list[dict]:
+    """真调 /v1/foods 取完整记录(含 foodPortions), 自动按 20 个一批。出错直接抛, 由调用方决定降级。
+    测试里 monkeypatch 掉。"""
+    settings = get_settings()
+    foods: list[dict] = []
+    async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
+        for i in range(0, len(fdc_ids), FOODS_BATCH):
+            resp = await client.post(
+                FOODS_URL,
+                params={"api_key": settings.usda_api_key},
+                json={"fdcIds": [int(x) for x in fdc_ids[i:i + FOODS_BATCH]], "format": "full"},
+            )
+            resp.raise_for_status()
+            foods.extend(f for f in resp.json() if isinstance(f, dict))
+    return foods
+
+
+async def portions_for(fdc_ids: Iterable[str]) -> dict[str, dict[str, Decimal]]:
+    """AI 新建食材时用(E6): {fdc_id: {单位: 每 1 个多少克}}, 只含白名单单位。
+
+    和 lookup 一样只是增强: 没配 key / 出错 → 缺的那几条当没有(记 warning, 不缓存)。
+    结果(含「没有可用份量」)按 fdc_id 在 Redis 存 30 天。"""
+    ids = sorted({str(x) for x in fdc_ids if x})
+    if not ids or not get_settings().usda_api_key:
+        return {}
+    out: dict[str, dict[str, Decimal]] = {}
+    todo = []
+    for fdc in ids:
+        cached = await cache_get(redis_client, PORTIONS_CACHE_PREFIX + fdc)
+        if cached is None:
+            todo.append(fdc)
+        else:
+            out[fdc] = {u: Decimal(g) for u, g in cached.items()}
+    if not todo:
+        return out
+    try:
+        foods = await fetch_foods(todo)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
+        logger.warning("USDA portions failed for %s: %s", todo, e)
+        return out
+    got = {str(f.get("fdcId")): parse_portions(f).units for f in foods}
+    for fdc in todo:
+        units = got.get(fdc, {})
+        out[fdc] = units
+        await cache_set(
+            redis_client, PORTIONS_CACHE_PREFIX + fdc,
+            {u: str(g) for u, g in units.items()}, ttl=CACHE_TTL,
+        )
+    return out

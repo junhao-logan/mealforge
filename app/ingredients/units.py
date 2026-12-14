@@ -6,7 +6,8 @@
                  只有规范单位是 g/ml 时才有。保持旧行为: 原来它就排第一。
   2. canonical —— 规范单位本身(nutrition_basis_unit), 系数 1。
   3. fixed    —— 固定换算, 写在代码里不进表: g → kg / 斤 / 两, ml → L / 汤匙 / 茶匙。
-  4. builtin / custom —— ingredient_units 表: 跟着食材走的(created_by 为空)和当前用户自己加的。
+  4. builtin / custom —— ingredient_units 表: 跟着食材走的(created_by 为空, 含 USDA 导入的份量, E6)
+                 和当前用户自己加的; 两者同名时用户自己的优先。
 
 存储永远是规范单位量, 单位只在输入那一刻经 resolve_quantity 换算 —— 营养聚合、库存扣减、
 采购缺口的计算路径都不用改。
@@ -73,9 +74,14 @@ def build_unit_options(ingredient, custom_units: Iterable) -> list[dict]:
     add(_option(canonical, Decimal("1"), "canonical"))
     for unit, amount in FIXED_CONVERSIONS.get(canonical, {}).items():
         add(_option(unit, amount, "fixed"))
-    # 内置在前, 私人在后; 各自按创建顺序
+    # 内置在前, 私人在后; 各自按创建顺序。
+    # 同名时私人的优先(E6): 内置单位可能是后来才导入的(USDA 份量), 不能把用户早就定义好的盖掉。
+    custom_units = list(custom_units)
+    private_names = {r.unit for r in custom_units if r.created_by_user_id is not None}
     for row in sorted(custom_units, key=lambda r: (r.created_by_user_id is not None, r.id or 0)):
         is_custom = row.created_by_user_id is not None
+        if not is_custom and row.unit in private_names:
+            continue
         add(_option(
             row.unit, row.amount_in_canonical, "custom" if is_custom else "builtin",
             id=row.id, defined_by=row.defined_by, deletable=is_custom,
