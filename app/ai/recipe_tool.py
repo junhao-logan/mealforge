@@ -31,9 +31,16 @@ INGREDIENT_LINE_SCHEMA = {
                 "zh": {"type": "string"},
             },
         },
+        "unit": {
+            "type": "string",
+            "description": (
+                "可选, 仅已有食材: 清单里该食材「也可用」的单位之一(如 碗); "
+                "不给 = 清单标的单位。新食材不填(按克)"
+            ),
+        },
         "amount": {
             "type": "number",
-            "description": "用量: 已有食材按其单位; 新食材按克",
+            "description": "用量: 已有食材按 unit(不给则按其单位); 新食材按克",
         },
         "per100g": {
             "type": "object",

@@ -151,7 +151,9 @@ class NewRecipeIngredient(BaseModel):
     两个都给时以 ingredient_id 为准(AI 常把名字也带上); 落库逻辑同样优先用 id。"""
     ingredient_id: int | None = None
     new_name: str | None = Field(default=None, max_length=100)
-    amount: Decimal = Field(gt=0, le=AMOUNT_MAX)   # 已有食材用其单位; 新食材用克
+    amount: Decimal = Field(gt=0, le=AMOUNT_MAX)   # 已有食材用 unit(缺省其规范单位); 新食材用克
+    # 仅已有食材(E1): 该食材的另一个单位(如 碗); 不给 = 规范单位。草稿原样带回确认接口
+    unit: str | None = Field(default=None, max_length=20)
     per100g: dict | None = None                    # 仅新食材: AI 估每 100g 营养
     # 仅新食材: 各语言的名字 {"en": "Bok choy", "zh": "小白菜"}(F10), 写进 name_i18n
     names: dict[str, str] | None = None
