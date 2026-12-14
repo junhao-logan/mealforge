@@ -23,6 +23,11 @@ from app.core.database import SessionLocal
 from app.ingredients.models import Ingredient
 from app.ingredients.usda_portions import import_builtin_units, parse_portions
 
+# 单独跑脚本时没有 app.main 帮忙把所有模型注册进 metadata: ingredient_units 外键指向 users,
+# 不注册 users 表, 写入时 SQLAlchemy 排不出表的先后顺序
+# (线上第二次 dry-run 报 NoReferencedTableError)
+from app.users import models as _users_models  # noqa: F401, E402
+
 # 运维命令不在请求路径上, 不必守 AI 路径的 3 秒超时(第一次线上 dry-run 15 条一批读超时)
 OPS_TIMEOUT_SECONDS = 60.0
 

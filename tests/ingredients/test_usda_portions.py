@@ -282,3 +282,25 @@ async def test_ops_dry_run_writes_nothing_then_apply(db, fake_usda, monkeypatch,
 async def test_ops_needs_api_key(monkeypatch, capsys):
     monkeypatch.setattr(get_settings(), "usda_api_key", "")
     assert await ops.run(apply=False) == 1
+
+
+def test_ops_script_registers_models_on_its_own():
+    """线上是 `python -m app.ops.import_usda_portions` 单独跑, 不经过 app.main:
+    脚本自己 import 的模型要够 SQLAlchemy 排出写入顺序(ingredient_units → users 外键)。
+    测试进程里 conftest 已 import 全部模型, 所以开一个干净的子进程验证。"""
+    import os
+    import subprocess
+    import sys
+    code = (
+        "import app.ops.import_usda_portions\n"
+        "from app.core.database import Base\n"
+        "from sqlalchemy.orm import configure_mappers\n"
+        "configure_mappers()\n"
+        "print([t.name for t in Base.metadata.sorted_tables])\n"
+    )
+    env = {**os.environ, "CLERK_ISSUER": os.environ.get("CLERK_ISSUER", "https://ci.placeholder.test")}
+    out = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, env=env, check=False,
+    )
+    assert out.returncode == 0, out.stderr
+    assert "users" in out.stdout and "ingredient_units" in out.stdout
