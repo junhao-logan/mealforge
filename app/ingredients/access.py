@@ -74,16 +74,23 @@ def similarity_distance(term: str):
     return literal(normalize_name(term)).op("<<->")(Ingredient.search_text)
 
 
+# 按基础语言码选排序规则(I18N-5)。collation 由迁移 e6b2d9a4c815 建(ICU, locale=zh → 拼音序);
+# 以后要日文假名序等, 在这里加一项 + 一条迁移即可。
+SORT_COLLATIONS: dict[str, str] = {"zh": "zh_pinyin"}
+
+
 def localized_sort_key(lang: str | None):
     """按某语言的名字排序: 精确语言码 → 基础语言码(zh-CN → zh)→ 规范名。
-    与前端 localName 同一顺序。"""
+    与前端 localName 同一顺序。中文用 ICU 排序规则按拼音排(I18N-5), 其他语言沿用库默认。"""
     if not lang:
         return Ingredient.name_normalized
     candidates = [func.lower(Ingredient.name_i18n[lang].astext)]
     base = lang.split("-")[0]
     if base != lang:
         candidates.append(func.lower(Ingredient.name_i18n[base].astext))
-    return func.coalesce(*candidates, Ingredient.name_normalized)
+    key = func.coalesce(*candidates, Ingredient.name_normalized)
+    collation = SORT_COLLATIONS.get(base.lower())
+    return key.collate(collation) if collation else key
 
 
 def local_name(name: str, name_i18n: dict | None, lang: str | None) -> str:

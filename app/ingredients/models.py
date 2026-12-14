@@ -175,3 +175,9 @@ event.listen(
     Ingredient.__table__, "before_create",
     DDL(SEARCH_TEXT_FUNCTION_SQL).execute_if(dialect="postgresql"),
 )
+event.listen(
+    Ingredient.__table__, "before_create",
+    # 中文拼音排序用的 ICU 排序规则(I18N-5), 与迁移 e6b2d9a4c815 同一条语句
+    DDL("CREATE COLLATION IF NOT EXISTS zh_pinyin (provider = icu, locale = 'zh')")
+    .execute_if(dialect="postgresql"),
+)
