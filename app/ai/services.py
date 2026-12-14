@@ -46,41 +46,43 @@ class RecipeValidationError(Exception):
         self.raw = raw
 
 
-async def _inventory_catalog(
-    db: AsyncSession, user_id, language: str | None = None
-) -> list[dict]:
-    """grounding 数据: 用户库存里现有(>0)的去重食材, 只取 id/name/category。
-    名字按生成语言给(F11): 中文生成时 AI 看到中文名, 不会照抄英文规范名。"""
-    stmt = (
-        select(Ingredient.id, Ingredient.name, Ingredient.name_i18n, Ingredient.category)
-        .join(InventoryItem, InventoryItem.ingredient_id == Ingredient.id)
-        .where(InventoryItem.user_id == user_id, InventoryItem.quantity_grams > 0)
-        .distinct()
+def _validate_lines(lines, palette_ids: set[int], raw: dict, *, allow_new: bool) -> None:
+    """一份菜谱的配料行校验(单菜谱与周计划现编共用)。
+    每行要么引用 palette 里的 ingredient_id, 要么(allow_new 时)给 new_name;
+    用量与确认接口(NewRecipeIngredient)同一上限: 能预览 / 生成出来的就一定能落库。"""
+    if not lines:
+        raise RecipeValidationError("菜谱无配料", raw=raw)
+    for ln in lines:
+        iid = ln.get("ingredient_id")
+        if iid is not None and iid not in palette_ids:
+            raise RecipeValidationError(f"引用了清单外的食材 id: {iid}", raw=raw)
+        name = (ln.get("new_name") or "").strip()
+        if iid is None:
+            if not name:
+                raise RecipeValidationError("配料无 ingredient_id 也无 new_name", raw=raw)
+            if not allow_new:
+                raise RecipeValidationError(f"当前不允许新建食材: {name}", raw=raw)
+        if len(name) > 100:
+            raise RecipeValidationError("new_name 过长", raw=raw)
+        if not ln.get("amount") or not 0 < float(ln["amount"]) <= AMOUNT_MAX:
+            raise RecipeValidationError("amount 必须在 (0, 100000] 内", raw=raw)
+
+
+def _validate(tool_input: dict, palette_ids: set[int], *, allow_new: bool) -> None:
+    """单菜谱防幻觉硬校验: 名字 / 做法非空 + 配料行校验。"""
+    if not tool_input.get("name") or not tool_input.get("instructions"):
+        raise RecipeValidationError("菜谱缺 name/instructions", raw=tool_input)
+    _validate_lines(
+        tool_input.get("ingredients") or [], palette_ids, tool_input, allow_new=allow_new
     )
-    rows = (await db.execute(stmt)).all()
-    return [
-        {"id": r.id, "name": local_name(r.name, r.name_i18n, language), "category": r.category}
-        for r in rows
-    ]
-
-
-def _validate(tool_input: dict, catalog_ids: set[int]) -> list[dict]:
-    """防幻觉硬校验: AI 引用的每个 ingredient_id 必须在可用清单内。"""
-    items = tool_input.get("ingredients") or []
-    if not items:
-        raise RecipeValidationError("AI 未返回任何食材", raw=tool_input)
-    bad = [it["ingredient_id"] for it in items if it["ingredient_id"] not in catalog_ids]
-    if bad:
-        raise RecipeValidationError(
-            f"AI 引用了清单外的食材 id: {bad}", raw=tool_input
-        )
-    return items
 
 
 async def _persist_success(
-    db: AsyncSession, user, result: AiResult, prompt: str, model: str
+    db: AsyncSession, user, result: AiResult, prompt: str, model: str,
+    *, language: str | None = None,
 ) -> Recipe:
-    """成功路径: 日志 + 菜谱同事务, 两向 FK 互链, 一次 commit。"""
+    """成功路径: 日志 + 菜谱同事务, 两向 FK 互链, 一次 commit。
+    菜谱本身与周计划现编走同一个 build_ai_recipe(去重 / 新食材双语名 / 按单位换算)。"""
     ti = result.tool_input
 
     # 1. 先建日志拿 id
@@ -94,45 +96,7 @@ async def _persist_success(
     await db.flush()
 
     # 2. 建菜谱(source=ai_generated, 私有归属当前用户, 关联日志)
-    recipe = Recipe(
-        name=ti["name"],
-        description=ti.get("description"),
-        cuisine=ti.get("cuisine"),
-        source="ai_generated",
-        visibility="private",
-        created_by_user_id=user.id,
-        ai_generation_log_id=log.id,
-    )
-    variant = RecipeVariant(
-        # 与周计划现编的做法同名「AI」: 中英界面都能看(原「AI 生成」在英文界面也显示中文)
-        name="AI",
-        instructions=ti["instructions"],
-        cooking_time_minutes=ti.get("cooking_time_minutes"),
-        difficulty=ti.get("difficulty"),
-        servings=ti.get("servings") or 1,
-    )
-
-    # 3. 配料(id 已校验存在); AI 直接给克数 → input 即克
-    ing_ids = [it["ingredient_id"] for it in ti["ingredients"]]
-    ings = (await db.execute(
-        select(Ingredient).where(Ingredient.id.in_(ing_ids))
-    )).scalars().all()
-    ing_map = {i.id: i for i in ings}
-    for it in ti["ingredients"]:
-        ing = ing_map[it["ingredient_id"]]
-        grams = Decimal(str(it["amount_grams"]))
-        ri = RecipeIngredient(
-            ingredient_id=ing.id, quantity_grams=grams,
-            input_amount=grams, input_unit="g",
-        )
-        ri.ingredient = ing         # 供营养聚合读 per-100g
-        variant.ingredients.append(ri)
-
-    compute_variant_nutrition(variant)     # 复用现有聚合(D6)
-    variant.recipe = recipe
-
-    db.add(recipe)
-    await db.flush()
+    recipe = await build_ai_recipe(db, user, ti, language=language, log_id=log.id)
     log.created_recipe_id = recipe.id      # 回填反向链
     await db.commit()
 
@@ -207,10 +171,12 @@ async def _dedupe_or_create_ingredient(
     return ing
 
 
-async def persist_new_recipe(db, user, nr: dict, *, language: str | None = None) -> int:
-    """把一份 AI 现编菜谱落库(用户确认时) → 返回新 recipe_variant_id。
-    配料: ingredient_id 直接用; new_name 按名去重(命中复用, 否则新建)。不 commit。
-    language = 草稿生成时的语言(F10), 新食材的 name_i18n 用它。"""
+async def build_ai_recipe(
+    db, user, nr: dict, *, language: str | None = None, log_id: int | None = None
+) -> Recipe:
+    """把一份 AI 菜谱建出来(单菜谱生成 / 周计划确认共用)→ 返回已 flush 的 Recipe。不 commit。
+    配料: ingredient_id 直接用(用量按该食材单位); new_name 按名去重(命中复用, 否则新建, 按克)。
+    language = 生成时的语言(F10), 新食材的 name_i18n 用它。"""
     resolved = []
     for ln in nr["ingredients"]:
         iid = ln.get("ingredient_id")
@@ -234,11 +200,15 @@ async def persist_new_recipe(db, user, nr: dict, *, language: str | None = None)
         resolved.append((ing, amount, unit))
 
     recipe = Recipe(
-        name=nr["name"], cuisine=nr.get("cuisine"),
+        name=nr["name"], description=nr.get("description"), cuisine=nr.get("cuisine"),
         source="ai_generated", visibility="private", created_by_user_id=user.id,
+        ai_generation_log_id=log_id,
     )
     variant = RecipeVariant(
+        # 「AI」: 中英界面通用(F11)
         name="AI", instructions=nr["instructions"],
+        cooking_time_minutes=nr.get("cooking_time_minutes"),
+        difficulty=nr.get("difficulty"),
         # servings 是整数列: 0.5 之类四舍五入, 至少 1 份(int() 会把 0.5 截成 0)
         servings=max(1, round(float(nr.get("servings") or 1))),
     )
@@ -250,11 +220,17 @@ async def persist_new_recipe(db, user, nr: dict, *, language: str | None = None)
         )
         ri.ingredient = ing               # 供营养聚合读 per-基准 营养
         variant.ingredients.append(ri)
-    compute_variant_nutrition(variant)
+    compute_variant_nutrition(variant)    # 复用现有聚合(D6)
     variant.recipe = recipe
     db.add(recipe)
     await db.flush()
-    return variant.id
+    return recipe
+
+
+async def persist_new_recipe(db, user, nr: dict, *, language: str | None = None) -> int:
+    """周计划确认: 把一份 AI 现编菜谱落库 → 返回新 recipe_variant_id。不 commit。"""
+    recipe = await build_ai_recipe(db, user, nr, language=language)
+    return recipe.variants[0].id
 
 
 async def _persist_failure_log(
@@ -279,27 +255,31 @@ async def generate_recipe(
     goal: str | None = None,
     servings: int | None = None,
     language: str | None = None,
+    ingredient_source: str = "inventory",
 ) -> Recipe:
-    """从用户库存生成一个菜谱(第一版)。language = 界面语言, 生成文字跟随它(F11)。
+    """AI 生成一个菜谱并直接保存。language = 界面语言, 生成文字跟随它(F11)。
 
-    扩展点: 未来"按要求从全库选""网络热门"只需替换 catalog 来源 / 放开校验,
-    主流程(拼 prompt→调 AI→校验→落库→记日志)不变。
+    · ingredient_source='inventory': 只用库存食材, 不得新建; 库存为空 → EmptyInventoryError
+    · ingredient_source='any': 全部可见食材优先, 清单里没有的可新建(AI 估营养 + 中英名)
+    grounding 与周计划现编同一份 palette(带单位), 用量按食材单位(修 F1: 「块」本位不再被当克)。
     """
-    catalog = await _inventory_catalog(db, user.id, language)
-    if not catalog:
+    allow_new = ingredient_source == "any"
+    stock = None if allow_new else await _inventory_ingredient_ids(db, user.id)
+    if stock is not None and not stock:
         raise EmptyInventoryError("库存为空, 无法从库存生成菜谱")
 
-    catalog_ids = {c["id"] for c in catalog}
+    palette = await _ingredient_palette(db, user.id, only_ids=stock, language=language)
+    palette_ids = {p["id"] for p in palette}
     prompt = build_user_message(
-        catalog, free_text=free_text, cuisine=cuisine,
+        palette, allow_new=allow_new, free_text=free_text, cuisine=cuisine,
         goal=goal, servings=servings, language=language,
     )
     model = get_settings().gemini_model
 
     try:
         result = await generate_recipe_raw(prompt)   # 调 AI(测试 mock)
-        _validate(result.tool_input, catalog_ids)     # 防幻觉硬校验(在建库前)
-        return await _persist_success(db, user, result, prompt, model)
+        _validate(result.tool_input, palette_ids, allow_new=allow_new)   # 防幻觉(在建库前)
+        return await _persist_success(db, user, result, prompt, model, language=language)
     except (AiError, RecipeValidationError) as e:
         # 校验先于持久化, 失败时尚未建任何菜谱行 → 无需回滚, 只记 failed 日志
         raw = getattr(e, "raw", None)
@@ -369,24 +349,8 @@ def _validate_plan(tool_input: dict, catalog_ids: set[int], days: int,
                 raise RecipeValidationError("当前不允许现编新菜谱", raw=tool_input)
             if not nr.get("name") or not nr.get("instructions"):
                 raise RecipeValidationError("new_recipe 缺 name/instructions", raw=tool_input)
-            lines = nr.get("ingredients") or []
-            if not lines:
-                raise RecipeValidationError("new_recipe 无配料", raw=tool_input)
-            for ln in lines:
-                iid = ln.get("ingredient_id")
-                if iid is not None and iid not in palette_ids:
-                    raise RecipeValidationError(
-                        f"new_recipe 引用了清单外的食材 id: {iid}", raw=tool_input
-                    )
-                name = (ln.get("new_name") or "").strip()
-                if iid is None and not name:
-                    raise RecipeValidationError(
-                        "配料无 ingredient_id 也无 new_name", raw=tool_input)
-                if len(name) > 100:
-                    raise RecipeValidationError("new_name 过长", raw=tool_input)
-                # 与确认接口(NewRecipeIngredient)同一上限: 能预览出来的草稿就一定能确认
-                if not ln.get("amount") or not 0 < float(ln["amount"]) <= AMOUNT_MAX:
-                    raise RecipeValidationError("amount 必须在 (0, 100000] 内", raw=tool_input)
+            # 周计划现编: 配料可新建食材(与原行为一致)
+            _validate_lines(nr.get("ingredients") or [], palette_ids, tool_input, allow_new=True)
             continue
 
         vid = e.get("recipe_variant_id")

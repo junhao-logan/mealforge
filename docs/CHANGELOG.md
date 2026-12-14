@@ -976,3 +976,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ai/services.py`：新增 `new_ingredient_names()`；`_dedupe_or_create_ingredient` 写 `name_i18n`，所有名字参与去重；`persist_new_recipe` 接收语言
 - 前端 `MealPlansPage`：草稿保存 `language`，确认时带回
 - `tests/ai/test_new_ingredient_language.py`：+9；测试 267 → 276；决策 D-AI8；技术债 #23 ✅
+
+## 2026-12-14 — 单菜谱 AI 生成支持「不限库存」
+
+- `RecipeGenerateRequest` 新增 `ingredient_source`（`any` / `inventory`，默认 `inventory`）
+- `app/ai/recipe_tool.py`：新增共用的 `INGREDIENT_LINE_SCHEMA`（周计划 `new_recipe` 也用它）；`amount_grams` → `amount`（按食材单位）
+- `app/ai/prompts.py`：单菜谱 prompt 改用带单位的 palette + 食材来源说明；删除不再使用的 `build_ingredient_catalog`
+- `app/ai/services.py`：`build_ai_recipe` 统一建 AI 菜谱（`persist_new_recipe` 改为它的薄包装）；`_validate_lines` 共用；删除 `_inventory_catalog`
+- 前端：`GenerateRecipeDialog` 加「食材来源」切换（默认不限）；`SrcBtn` 抽到 `components/common/`；en / zh 新增 5 个 key，改 2 个文案
+- `tests/ai/test_generate_recipe_sources.py`：+9；测试 276 → 285；决策 D-AI9；BACKLOG F1 单菜谱部分 ✅

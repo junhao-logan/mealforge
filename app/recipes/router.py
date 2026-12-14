@@ -109,12 +109,13 @@ async def generate_recipe_endpoint(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Recipe:
-    """AI 从库存生成菜谱(Week 7)。空库存 400;AI 侧失败 502。"""
+    """AI 生成菜谱(Week 7; 食材来源 any / inventory)。只用库存且库存为空 400; AI 侧失败 502。"""
     try:
         return await generate_recipe(
             db, user,
             free_text=payload.free_text, cuisine=payload.cuisine,
             goal=payload.goal, servings=payload.servings, language=payload.language,
+            ingredient_source=payload.ingredient_source,
         )
     except EmptyInventoryError as e:
         raise AppError(

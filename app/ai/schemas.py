@@ -13,6 +13,9 @@ class RecipeGenerateRequest(BaseModel):
     servings: int | None = Field(default=None, ge=1, le=20)
     # 界面语言(F11): 菜名 / 做法等生成文字都用它; 不给 = 旧行为(不指定语言)
     language: str | None = Field(default=None, max_length=10)
+    # 食材来源: 'inventory'=只用库存、不新建(默认, 兼容旧客户端);
+    # 'any'=全部可见食材优先, 清单里没有的可新建(库存为空也能生成)
+    ingredient_source: Literal["any", "inventory"] = "inventory"
 
 class MealPlanGenerateRequest(BaseModel):
     """AI 周计划生成请求。生成只出草稿(不落库), 用户预览确认后再 commit。"""

@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
+import { SrcBtn } from '@/components/common/SrcBtn'
 import { planLabel } from '@/lib/meals'
 
 // 餐段: value 存后端, labelKey 显示
@@ -198,19 +199,5 @@ export function GenerateMealPlanDialog({ defaultStart, plans = [], activePlanId 
                 </div>
             </DialogContent>
         </Dialog>
-    )
-}
-
-function SrcBtn({ active, onClick, children }) {
-    return (
-        <button
-            className={`rounded-md border px-3 py-1.5 text-sm ${active
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-300 text-slate-600 hover:bg-slate-50'
-                }`}
-            onClick={onClick}
-        >
-            {children}
-        </button>
     )
 }
