@@ -549,11 +549,33 @@ CREATE INDEX idx_inventory_transactions_occurred
 - **`occurred_at` vs `created_at` 分开**：支持事后补录（"中午做的饭刚想起来记"），
   时间点回放按 `occurred_at` 切片才正确
 - **保留期 90 天**：因当前库存不依赖本表，旧流水可清理而不影响正确性
-  —— 这是相对纯事件溯源的关键优势（后者截断历史即算错当前值）
+  —— 这是相对纯事件溯源的关键优势（后者截断历史即算错当前值）。
+  2026-12-14 落地（I23）：每周定时清理；挂了餐次的流水**按整餐删**（一餐全部过期才删），撤销时按 `source_entry_id` 求净额不会算错
 - **FK 均 `SET NULL`**：批次或餐次被删，审计记录保留，仅指针置空
 - **`source_entry_id` 索引**：支撑"这顿饭消耗了什么"的反查与撤销
 - **无 `shortage_grams` 字段**：短缺不落库（见 `DECISIONS.md` I1 / 修订 1）
 
+
+---
+
+### 12a. `ingredient_last_used`（I23，迁移 `d4f8a2c6e1b3`）
+
+```sql
+CREATE TABLE ingredient_last_used (
+    user_id        UUID        NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    ingredient_id  BIGINT      NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+    last_used_at   TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (user_id, ingredient_id)
+);
+CREATE INDEX idx_ingredient_last_used_user_time
+    ON ingredient_last_used(user_id, last_used_at);
+```
+
+**关键设计**：
+
+- **派生读模型**：「最近使用」排序（I20）要的只是每食材最后一次入库 / 做饭扣减的时间。单独存一份，流水才能按 90 天清理而不影响排序
+- **写入**：入库和完成餐次扣减时与流水同事务 upsert，`GREATEST` 防时间回退；撤销不碰
+- **回填**：迁移时从 `inventory_transactions`（`purchase` / `meal_consumption`）取 `MAX(occurred_at)`
 
 ---
 

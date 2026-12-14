@@ -1134,3 +1134,14 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - **线上导入（2026-12-14）**：dry-run 核对清单后 apply（Actions run 49347524183），15 个内置食材共写入 **17 个**内置单位：鸡蛋 cup 243 / large 50 / medium 44 / small 38；洋葱 cup 160 / slice 38 / large 150 / medium 110 / small 70 / tbsp 10；胡萝卜 cup 128 / slice 3 / large 72 / medium 61 / small 50；老豆腐 cup 252；全脂牛奶 tbsp 15（单位：克）。6 个 Foundation 种子（鸡胸、牛肉末、白米、燕麦、希腊酸奶、土豆）只有不带单位词的份量，跳过；西兰花 / 菠菜 / 白面包已有同名 cup / slice，不覆盖。洋葱 slice 取的是 USDA「大片（1/4 英寸厚）」，因为没有不带修饰语的那条
 - 补丁（PR #38）：第一次线上 dry-run 在 `/v1/foods` 读超时（3 秒，15 条完整记录响应太大）。请求只带一项营养素（`nutrients: [208]`）压小响应；运维命令超时改为 60 秒，AI 路径仍用 3 秒
 - 补丁 2（PR #39）：第二次 dry-run 拿到了 USDA 数据，但写入时 `NoReferencedTableError`：脚本单独运行时没有经过 `app.main`，`users` 模型没注册，`ingredient_units` 的外键排不出顺序。脚本里补上 import，并加了一个子进程测试（干净进程只 import 这个脚本）；381 → 382
+
+## 2026-12-14 — 库存流水 90 天清理（I23）
+
+- 新表 `ingredient_last_used`（迁移 `d4f8a2c6e1b3`，按 `purchase` / `meal_consumption` 从流水回填）；`app/inventory/services.py` 新增 `touch_last_used`，入库和完成餐次扣减时同事务 upsert（`GREATEST`）
+- `app/ingredients/router.py`：`sort=recent` 的「最后使用时间」改读新表，查询结构不变
+- 新增 `app/inventory/retention.py`（`purge_stats` / `purge_ledger`：入库流水按时间删，挂了餐次的按整餐删，分批 5000 行）
+- 运维：`app/ops/purge_inventory_ledger.py`（默认 dry-run，`--apply` 才删，`--days` ≥ 30）+ workflow `prod-ledger-purge.yml`（每周一 09:00 UTC 定时 + 手动；定时只在仓库变量 `LEDGER_PURGE_APPLY=true` 时真删）
+- 配置：`INVENTORY_LEDGER_RETENTION_DAYS`（默认 90）
+- 测速：seed 同步回填新表；BENCHMARKS 第 5 节，打开弹窗 p50 6.7 → 5.0 ms
+- 测试 +14（`tests/inventory/test_ledger_retention.py`），`test_list_sort_scope.py` 的造数据辅助函数同时写最后使用时间；382 → 396
+- 决策：DECISIONS I23（I20、I2 追加修订说明）
