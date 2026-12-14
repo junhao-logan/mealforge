@@ -10,7 +10,7 @@ import asyncio
 import json
 from decimal import Decimal
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -26,7 +26,8 @@ from app.ingredients.access import (
     translated_name_equals,
     visible_to,
 )
-from app.ingredients.models import Ingredient
+from app.ingredients.models import Ingredient, IngredientUnit
+from app.ingredients.units import attach_custom_units, unit_factor
 from app.inventory.models import InventoryItem
 from app.meal_plans.schemas import AMOUNT_MAX
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
@@ -47,16 +48,21 @@ class RecipeValidationError(Exception):
         self.raw = raw
 
 
-def _validate_lines(lines, palette_ids: set[int], raw: dict, *, allow_new: bool) -> None:
+def _validate_lines(lines, palette_ids, raw: dict, *, allow_new: bool) -> None:
     """一份菜谱的配料行校验(单菜谱与周计划现编共用)。
     每行要么引用 palette 里的 ingredient_id, 要么(allow_new 时)给 new_name;
-    用量与确认接口(NewRecipeIngredient)同一上限: 能预览 / 生成出来的就一定能落库。"""
+    用量与确认接口(NewRecipeIngredient)同一上限: 能预览 / 生成出来的就一定能落库。
+    palette_ids: {id: 该食材可用的单位集合}(E1); 引用已有食材时给的 unit 必须在其中 ——
+    单位编错了用量就全错(0.8 碗被当成 0.8 克), 和引用清单外的 id 一样当幻觉拒绝。"""
     if not lines:
         raise RecipeValidationError("菜谱无配料", raw=raw)
     for ln in lines:
         iid = ln.get("ingredient_id")
         if iid is not None and iid not in palette_ids:
             raise RecipeValidationError(f"引用了清单外的食材 id: {iid}", raw=raw)
+        unit = ln.get("unit")
+        if iid is not None and unit and unit not in palette_ids[iid]:
+            raise RecipeValidationError(f"食材 {iid} 没有单位: {unit}", raw=raw)
         name = (ln.get("new_name") or "").strip()
         if iid is None:
             if not name:
@@ -69,7 +75,7 @@ def _validate_lines(lines, palette_ids: set[int], raw: dict, *, allow_new: bool)
             raise RecipeValidationError("amount 必须在 (0, 100000] 内", raw=raw)
 
 
-def _validate(tool_input: dict, palette_ids: set[int], *, allow_new: bool) -> None:
+def _validate(tool_input: dict, palette_ids: dict[int, set[str]], *, allow_new: bool) -> None:
     """单菜谱防幻觉硬校验: 名字 / 做法非空 + 配料行校验。"""
     if not tool_input.get("name") or not tool_input.get("instructions"):
         raise RecipeValidationError("菜谱缺 name/instructions", raw=tool_input)
@@ -134,27 +140,42 @@ def new_ingredient_names(
 _GRAM_BASED = func.coalesce(Ingredient.nutrition_basis_unit, "g") == "g"
 
 
+def _gram_usable(user_id):
+    """能按克记的食材(修订 D-AI10, E1): 规范单位是克, 或者有「g」这个单位
+    (内置的, 或该用户自己给「块」食材加的换算)—— AI 新食材的用量是克, 这些都换算得了。"""
+    has_gram_unit = exists(select(1).where(
+        IngredientUnit.ingredient_id == Ingredient.id,
+        IngredientUnit.unit == "g",
+        or_(IngredientUnit.created_by_user_id.is_(None),
+            IngredientUnit.created_by_user_id == user_id),
+    ))
+    return or_(_GRAM_BASED, has_gram_unit)
+
+
 async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str], *, limit: int = 1):
     """按名字查重(全局或本人私有), 返回最多 limit 个候选(按优先级), 没有则空列表。
     去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。
     F10: AI 给的其他语言名也参与去重
     (中文建过「小白菜」, 英文生成的 Bok choy 带着 zh=小白菜 也能命中)。
     优先级: new_name 命中规范名 > 其他任何命中; 同级按 id。
-    F1: 只复用按克计量的食材 —— 新食材用量是克, 命中「块」本位食材会把 200 克当成 200 块,
-    而一块多少克未知、没法换算; 只命中这类食材时按克新建一个(可能与它同名)。"""
+    F1: 只复用能按克记的食材 —— 新食材用量是克, 命中「块」本位食材会把 200 克当成 200 块。
+    E1 起「块」食材只要有 g 的换算(_gram_usable)也能复用; 没有换算的照旧按克新建一个。
+    返回的食材已挂好该用户的自定义单位(换算 / 算每 100 g 热量要用)。"""
     norm = normalize_name(name)
     candidates = {norm} | {normalize_name(v) for v in i18n.values()}
     canonical_hit = Ingredient.name_normalized == norm
-    return list((await db.execute(
+    rows = list((await db.execute(
         select(Ingredient).where(
             or_(
                 Ingredient.name_normalized.in_(candidates),
                 *(translated_name_equals(c) for c in sorted(candidates)),
             ),
             visible_to(user.id),
-            _GRAM_BASED,
+            _gram_usable(user.id),
         ).order_by(canonical_hit.desc(), Ingredient.id).limit(limit)
     )).scalars().all())
+    await attach_custom_units(db, user.id, rows)
+    return rows
 
 
 # B4.4 / D-AI12: 名字撞上但营养差太多 = 很可能不是同一种东西。两条都满足才算「差太多」:
@@ -164,10 +185,13 @@ KCAL_GAP_ABS = 60
 
 
 def _kcal_per_100g(ing: Ingredient) -> float | None:
-    """按克计量食材的每 100 g 热量(营养基准不一定是 100 g, 如用户按 50 g 填的)。"""
+    """能按克记的食材的每 100 g 热量(营养基准不一定是 100 g, 如用户按 50 g 填的)。
+    「块」本位食材按它的 g 换算折算(E1); 没有 g 换算 → 未知。"""
     if ing.per_100g_calories is None or not ing.nutrition_basis_amount:
         return None
-    return float(ing.per_100g_calories) * 100 / float(ing.nutrition_basis_amount)
+    per_canonical = float(ing.per_100g_calories) / float(ing.nutrition_basis_amount)
+    grams = unit_factor(ing, "g")          # 1 g = 多少规范单位; 克本位就是 1
+    return None if grams is None else per_canonical * float(grams) * 100
 
 
 def kcal_too_different(a: float | None, b: float | None) -> bool:
@@ -224,7 +248,7 @@ async def _dedupe_or_create_ingredient(
                     Ingredient.nutrition_ref_fdc_id == usda_match.fdc_id,
                 ),
                 visible_to(user.id),
-                _GRAM_BASED,
+                _GRAM_BASED,               # 同一条 USDA 记录的食材都是克本位
             ).order_by(Ingredient.usda_fdc_id.is_(None), Ingredient.id).limit(1)
         )).scalar_one_or_none()
         if ing is not None:
@@ -271,7 +295,8 @@ async def build_ai_recipe(
     db, user, nr: dict, *, language: str | None = None, log_id: int | None = None
 ) -> Recipe:
     """把一份 AI 菜谱建出来(单菜谱生成 / 周计划确认共用)→ 返回已 flush 的 Recipe。不 commit。
-    配料: ingredient_id 直接用(用量按该食材单位); new_name 按名去重(命中复用, 否则新建, 按克)。
+    配料: ingredient_id 直接用(用量按 unit, 不给就是该食材的规范单位, E1);
+    new_name 按名去重(命中复用, 否则新建), 用量按克 —— 命中「块」食材时经它的 g 换算。
     language = 生成时的语言(F10), 新食材的 name_i18n 用它。"""
     matches = await _prefetch_usda(db, user, nr["ingredients"], language)
     resolved = []
@@ -293,8 +318,13 @@ async def build_ai_recipe(
                 language=language, names=ln.get("names"), usda_match=matches.get(i),
             )
         amount = Decimal(str(ln["amount"]))
-        unit = ing.nutrition_basis_unit or "g"
+        if iid is not None:
+            unit = ln.get("unit") or ing.nutrition_basis_unit or "g"
+        else:
+            unit = "g"                     # 新食材的用量按克(克本位食材规范单位就是 g)
         resolved.append((ing, amount, unit))
+    # 换算要用到「内置 + 本人」的自定义单位(碗 / 块食材的 g …), 一次查完
+    await attach_custom_units(db, user.id, [ing for ing, _, _ in resolved])
 
     recipe = Recipe(
         name=nr["name"], description=nr.get("description"), cuisine=nr.get("cuisine"),
@@ -358,7 +388,7 @@ async def generate_recipe(
         raise EmptyInventoryError("库存为空, 无法从库存生成菜谱")
 
     palette = await _ingredient_palette(db, user.id, only_ids=stock, language=language)
-    palette_ids = {p["id"] for p in palette}
+    palette_ids = {p["id"]: set(p["units"]) for p in palette}
     prompt = build_user_message(
         palette, allow_new=allow_new, free_text=free_text, cuisine=cuisine,
         goal=goal, servings=servings, language=language,
@@ -418,11 +448,11 @@ async def _inventory_ingredient_ids(db: AsyncSession, user_id) -> set[int]:
 
 
 def _validate_plan(tool_input: dict, catalog_ids: set[int], days: int,
-                   meals: set[str], *, palette_ids: set[int] | None = None,
+                   meals: set[str], *, palette_ids: dict[int, set[str]] | None = None,
                    allow_new: bool = False) -> list[dict]:
     """防幻觉硬校验: 每条 entry 用已有 variant_id 或(allow_new 时)新编 new_recipe;
     day_offset/meal_type 合法; new_recipe 配料要么引用 palette 里的 id, 要么给 new_name。"""
-    palette_ids = palette_ids or set()
+    palette_ids = palette_ids or {}
     entries = tool_input.get("entries") or []
     if not entries:
         raise RecipeValidationError("AI 未返回任何餐次", raw=tool_input)
@@ -455,14 +485,14 @@ def _validate_plan(tool_input: dict, catalog_ids: set[int], days: int,
 async def _ingredient_palette(
     db: AsyncSession, user_id, *, only_ids=None, language: str | None = None
 ) -> list[dict]:
-    """现编新菜谱的 grounding: 用户可见食材(全局或本人私有)的 id + 名字 + 规范单位。
+    """现编新菜谱的 grounding: 用户可见食材(全局或本人私有)的 id + 名字 + 规范单位 + 其他单位。
     only_ids 给定时只取这些(用于"只用库存"—— 限定在库存食材里现编)。
     上限 80 条(控 prompt 体积); 先放自己建的、再按名字排, 截断结果稳定可复现。
-    名字按生成语言给(I18N-3); 截断顺序仍按规范名, 与语言无关。"""
+    名字按生成语言给(I18N-3); 截断顺序仍按规范名, 与语言无关。
+    E1: other_units = 食材自己的单位(展示单位 / 内置 / 本人加的, 带大小), 让 AI 能写「1 碗米」;
+    斤 / 两这类固定换算不列(人人都懂, 省 prompt), 但 units(校验用)里有。"""
     stmt = (
-        select(
-            Ingredient.id, Ingredient.name, Ingredient.nutrition_basis_unit, Ingredient.name_i18n
-        )
+        select(Ingredient)
         .where(visible_to(user_id))
         .order_by((Ingredient.created_by_user_id == user_id).desc(), Ingredient.name)
     )
@@ -470,10 +500,22 @@ async def _ingredient_palette(
         if not only_ids:
             return []
         stmt = stmt.where(Ingredient.id.in_(only_ids))
-    rows = (await db.execute(stmt.limit(80))).all()
-    return [
-        {"id": r[0], "name": local_name(r[1], r[3], language), "unit": r[2] or "g"} for r in rows
-    ]
+    rows = list((await db.execute(stmt.limit(80))).scalars().all())
+    await attach_custom_units(db, user_id, rows)
+    palette = []
+    for ing in rows:
+        options = ing.unit_options
+        palette.append({
+            "id": ing.id,
+            "name": local_name(ing.name, ing.name_i18n, language),
+            "unit": ing.nutrition_basis_unit or "g",
+            "units": [o["unit"] for o in options],
+            "other_units": [
+                {"unit": o["unit"], "amount": o["amount_in_canonical"]}
+                for o in options if o["kind"] in ("primary", "builtin", "custom")
+            ],
+        })
+    return palette
 
 
 async def _log_plan_success(db, user, result, prompt, model) -> None:
@@ -523,7 +565,7 @@ async def generate_meal_plan(
         await _ingredient_palette(db, user.id, only_ids=stock, language=language)
         if allow_new else []
     )
-    palette_ids = {p["id"] for p in palette}
+    palette_ids = {p["id"]: set(p["units"]) for p in palette}
 
     # 无已有做法 且 不允许现编(或现编但也没食材) → 无从生成
     if not catalog and not (allow_new and palette):

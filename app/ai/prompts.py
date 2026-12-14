@@ -6,7 +6,8 @@ SYSTEM_PROMPT = (
     "你是一个营养菜谱生成助手。根据用户需求生成一个可行的菜谱。\n"
     "严格约束:\n"
     "1. 配料优先用【可用食材】清单里的食材, 用其 ingredient_id 引用, "
-    "用量(amount)按清单里标的该食材单位(可小数如 0.5)。\n"
+    "用量(amount)按清单里标的该食材单位(可小数如 0.5); "
+    "清单列了「也可用」的单位时, 可以在 unit 里写其中一个(如 碗), amount 就按那个单位。\n"
     "2. 能否新建清单外的食材以【食材来源】为准; 不允许时绝不使用清单外的食材。\n"
     "3. 必须调用 save_recipe 工具返回结果, 不要用自然语言回复。"
 )
@@ -36,7 +37,7 @@ def build_user_message(
     language: str | None = None,
 ) -> str:
     """拼单菜谱 prompt: 可用食材(grounding, 带单位) + 食材来源 + 结构化选项 + 一句自由文本。
-    ingredients: [{"id", "name", "unit"}] —— 与周计划现编同一份 palette 格式。
+    ingredients: [{"id", "name", "unit", "other_units"?}] —— 与周计划现编同一份 palette 格式。
     allow_new: 食材来源 = 不限时可新建清单外食材(给 names + per100g, 按克)。
     language 给定时要求所有生成文字用该语言(F11); 食材名由调用方按同一语言挑好。"""
     parts = [
@@ -93,11 +94,23 @@ def build_variant_catalog(variants: list[dict]) -> str:
 
 
 def build_ingredient_palette(ingredients: list[dict]) -> str:
-    """可用食材清单(现编新菜谱 grounding): 每项 ingredient_id + 名字 + 单位。"""
+    """可用食材清单(现编新菜谱 grounding): 每项 ingredient_id + 名字 + 单位。
+    食材有自己的其他单位时(E1)列在「也可用」后面, 带大小: 碗=150g。"""
     lines = []
     for i in ingredients:
-        lines.append(f"- ingredient_id={i['id']}: {i['name']}（单位: {i['unit']}）")
+        line = f"- ingredient_id={i['id']}: {i['name']}（单位: {i['unit']}"
+        others = i.get("other_units") or []
+        if others:
+            line += "；也可用: " + ", ".join(
+                f"{o['unit']}={_fmt_amount(o['amount'])}{i['unit']}" for o in others
+            )
+        lines.append(line + "）")
     return "\n".join(lines)
+
+
+def _fmt_amount(v) -> str:
+    """150.000000 → 150, 54.794521 → 54.79"""
+    return f"{float(v):.2f}".rstrip("0").rstrip(".")
 
 
 def build_meal_plan_message(
@@ -119,7 +132,8 @@ def build_meal_plan_message(
         # 阶段B: 允许现编新菜谱
         parts.append(
             "\n【现编新菜谱】: 可以给某些餐现编 new_recipe(与 recipe_variant_id 二选一)。"
-            "配料优先用下面【可用食材】里的 ingredient_id(数量用该食材单位, 可小数如 0.8); "
+            "配料优先用下面【可用食材】里的 ingredient_id(数量用该食材单位, 可小数如 0.8; "
+            "列了「也可用」的单位时可在 unit 里写其中一个); "
             "只有清单里确实没有的食材才用 new_name 新建, 并给 per100g 营养估算, "
             "同时在 names 里给出它的英文名(en)和简体中文名(zh)。"
         )
