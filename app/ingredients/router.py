@@ -31,28 +31,18 @@ from app.ingredients.units import (
     attach_custom_units,
     derive_amount_from_nutrition,
 )
-from app.inventory.models import InventoryTransaction
+from app.inventory.models import IngredientLastUsed
 from app.users.models import User
 
 router = APIRouter(prefix="/ingredients", tags=["ingredients"])
 
-# 算「使用」的流水(I20): 入库 + 完成餐次扣减。撤销(meal_reversal / reversal_lost)不算
-USAGE_REASONS = ("purchase", "meal_consumption")
-
-
 def _last_used_subquery(user_id):
     """当前用户每个食材最后一次使用时间(I20)。
-    读现有库存流水, 走 (user_id, ingredient_id, occurred_at) 复合索引, 不加表不迁移。"""
+    I23 起读 ingredient_last_used(入库 / 完成餐次时同事务 upsert), 不再聚合库存流水:
+    流水按保留期清理后, 久没用的食材也不会掉出「用过」组。"""
     return (
-        select(
-            InventoryTransaction.ingredient_id,
-            func.max(InventoryTransaction.occurred_at).label("last_used_at"),
-        )
-        .where(
-            InventoryTransaction.user_id == user_id,
-            InventoryTransaction.reason.in_(USAGE_REASONS),
-        )
-        .group_by(InventoryTransaction.ingredient_id)
+        select(IngredientLastUsed.ingredient_id, IngredientLastUsed.last_used_at)
+        .where(IngredientLastUsed.user_id == user_id)
         .subquery("last_used")
     )
 
@@ -63,7 +53,7 @@ async def _list_recent_unfiltered(
     """不搜索时的「最近使用」(I20), 结果与左连接 + ORDER BY 一样, 但不排序全表。
 
     一条 SQL 的写法要把全部可见食材(10 万级)连上使用时间再排序, 取前 50 也得全排。
-    拆成两段: ① 用过的(流水 90 天保留, 最多几百个)按最后使用时间排;
+    拆成两段: ① 用过的(每用户每食材一行, 有界)按最后使用时间排;
     ② 不够一页再补没用过的, 按 id 倒序走主键索引, 取够即停。分页语义不变。"""
     last_used = _last_used_subquery(user_id)
     used_stmt = base.join(last_used, last_used.c.ingredient_id == Ingredient.id)
