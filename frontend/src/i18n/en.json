@@ -452,5 +452,33 @@
     "ai": "AI estimate",
     "aiHint": "Nutrition estimated by AI; may be inaccurate",
     "someEstimated": "Some ingredients' nutrition is estimated by AI and may be inaccurate."
+  },
+  "units": {
+    "addUnit": "Add unit",
+    "addTitle": "Add a unit",
+    "unit": "Unit",
+    "modeAmount": "Enter its size",
+    "modeNutrition": "Enter its nutrition",
+    "onePrefix": "1 {{unit}} =",
+    "nutritionOf": "Nutrition of 1 {{unit}}",
+    "nutritionHint": "Calories are required; the size is worked out from them.",
+    "save": "Add unit",
+    "mine": "Units you added",
+    "equation": "1 {{unit}} = {{amount}}",
+    "approx": "≈ {{amount}}",
+    "errAmount": "Enter a size greater than 0",
+    "errCalories": "Enter the calories",
+    "mismatchTitle": "This nutrition doesn't match the food",
+    "mismatchBody": "By calories, 1 {{unit}} ≈ {{amount}}. But some nutrients don't fit that ratio:",
+    "mismatchLine": "{{field}}: you entered {{entered}} g, about {{expected}} g expected",
+    "mismatchHint": "It may be a different food (cooked vs raw, a different brand…). You can create it as a new food, or save anyway using calories only.",
+    "createFood": "Create as a new food",
+    "saveAnyway": "Save anyway",
+    "backToEdit": "Edit",
+    "field": {
+      "protein": "Protein",
+      "carbs": "Carbs",
+      "fat": "Fat"
+    }
   }
 }

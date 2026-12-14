@@ -9,16 +9,18 @@ import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { FOOD_UNITS, defaultBasisFor, unitLabel } from '@/lib/units'
 
-export function CreateIngredientForm({ initialName = '', onCreated, onCancel }) {
+// initial(可选): 预填的单位 + 营养 —— 添加单位时营养对不上, 用户选「建成新食物」带过来(E1)
+export function CreateIngredientForm({ initialName = '', initial = null, onCreated, onCancel }) {
     const { t } = useTranslation()
     const { call } = useApi()
+    const startUnit = initial?.unit || 'g'
     const [name, setName] = useState(initialName)
-    const [unit, setUnit] = useState('g')
-    const [basis, setBasis] = useState(String(defaultBasisFor('g')))
-    const [cal, setCal] = useState('')
-    const [protein, setProtein] = useState('')
-    const [carbs, setCarbs] = useState('')
-    const [fat, setFat] = useState('')
+    const [unit, setUnit] = useState(startUnit)
+    const [basis, setBasis] = useState(String(initial?.basis ?? defaultBasisFor(startUnit)))
+    const [cal, setCal] = useState(initial?.cal ?? '')
+    const [protein, setProtein] = useState(initial?.protein ?? '')
+    const [carbs, setCarbs] = useState(initial?.carbs ?? '')
+    const [fat, setFat] = useState(initial?.fat ?? '')
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)
 

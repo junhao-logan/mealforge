@@ -76,3 +76,25 @@ export function unitLabel(u, lng) {
 export function defaultBasisFor(unitValue) {
     return unitValue === 'g' || unitValue === 'ml' ? 100 : 1
 }
+
+// ── 食材多单位(E1, D-E1): 读后端 ingredient.allowed_units / unit_options ──
+
+export function unitsOf(ingredient) {
+    return ingredient?.allowed_units?.length ? ingredient.allowed_units : ['g']
+}
+
+export function canonicalOf(ingredient) {
+    return ingredient?.nutrition_basis_unit || 'g'
+}
+
+export function optionOf(ingredient, unit) {
+    return (ingredient?.unit_options || []).find((o) => o.unit === unit)
+}
+
+// 换成规范单位后的量(显示「≈ 300 g」用); 规范单位本身或不认识的单位返回 null
+export function canonicalAmount(ingredient, amount, unit) {
+    const opt = optionOf(ingredient, unit)
+    const n = Number(amount)
+    if (!opt || opt.kind === 'canonical' || !(n > 0)) return null
+    return n * Number(opt.amount_in_canonical)
+}
