@@ -116,6 +116,7 @@
     "editHint": "盘点修正当前余量,可填 0(吃完了)。",
     "quantityUnit": "数量（{{unit}}）",
     "total": "共 {{amount}}",
+    "totalApprox": "共 {{amount}}（≈ {{canonical}}）",
     "reserved": "预留 {{amount}}",
     "available": "可用 {{amount}}",
     "earliestExpiry": "最早 {{date}} 过期",

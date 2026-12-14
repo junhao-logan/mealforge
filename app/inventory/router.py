@@ -76,7 +76,7 @@ async def list_reservations(
     """库存预留视图(A4): 今天及以后所有未完成餐次对各批次的预留 + 每餐明细 + 缺口。
     读时模拟(手选优先, 其余 FEFO 且不用过期批次), 不落库。只读, 无副作用。
     """
-    return await compute_reservations(db, user.id, today=today)
+    return await compute_reservations(db, user.id, today=today, with_units=True)
 
 
 @router.patch("/{item_id}", response_model=InventoryItemRead)

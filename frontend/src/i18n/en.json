@@ -116,6 +116,7 @@
     "editHint": "Correct the current amount; 0 is allowed (used up).",
     "quantityUnit": "Quantity ({{unit}})",
     "total": "{{amount}} total",
+    "totalApprox": "{{amount}} total (≈ {{canonical}})",
     "reserved": "{{amount}} reserved",
     "available": "{{amount}} free",
     "earliestExpiry": "earliest expires {{date}}",

@@ -1,22 +1,23 @@
 // src/components/inventory/IngredientGroupCard.jsx
 // A4: 同一储存区的同一食材合并成一张卡片。收起显示汇总; 展开按过期顺序列批次,
 // 每批拆成「未预留」+「被哪个计划的哪一餐预留多少」。点餐次行 → 打开餐次明细弹窗。
+// E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 总量后附「≈ 规范单位量」。
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { Card } from '@/components/ui/card'
 import { daysUntil, expiryColor, expiryLabel } from '@/lib/expiry'
-import { fmtAmount } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 
 export function IngredientGroupCard({
-    group, name, unit, shortfall, entriesById, expanded, onToggle,
+    group, name, fmt, shortfall, entriesById, expanded, onToggle,
     freeFirst, onEdit, onDelete, onOpenMeal,
 }) {
     const { t } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
     const label = expiryLabel(days)
-    const amt = (v) => fmtAmount(v, unit)
+    const amt = fmt.amt
+    const totalCanonical = fmt.canonical(group.total)
 
     return (
         <Card
@@ -32,7 +33,9 @@ export function IngredientGroupCard({
                     <div>
                         <div className="font-medium text-slate-900">{name}</div>
                         <div className="mt-0.5 text-xs text-slate-600">
-                            {t('inventory.total', { amount: amt(group.total) })}
+                            {totalCanonical
+                                ? t('inventory.totalApprox', { amount: amt(group.total), canonical: totalCanonical })
+                                : t('inventory.total', { amount: amt(group.total) })}
                             {' · '}{t('inventory.reserved', { amount: amt(group.reserved) })}
                             {' · '}{t('inventory.available', { amount: amt(group.free) })}
                         </div>

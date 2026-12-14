@@ -62,13 +62,14 @@ def quantize_amount(v: Decimal) -> Decimal:
 
 async def compute_reservations(
     db: AsyncSession, user_id, *, today: date | None = None,
-    exclude_entry_id: int | None = None,
+    exclude_entry_id: int | None = None, with_units: bool = False,
 ) -> dict:
     """算出每个批次被哪些餐次预留了多少, 每个餐次从哪些批次取, 以及缺口。
 
     exclude_entry_id: 把某个餐次整个排除在外 —— 用于
       · 手选校验(该餐自己的占用不算"已被预留")
       · 完成扣减时取「其他餐次的手选硬预留」
+    with_units: 食材简介再带上可选单位 + 显示单位(E3, 只有库存页接口要; 内部调用不多查)
     """
     today = today or today_in(None)
 
@@ -194,8 +195,11 @@ async def compute_reservations(
 
     # 食材名 + 规范单位(批次 / 需求涉及的全部食材; 前端不必再分页拉 /ingredients)
     ingredients = await ingredient_briefs(
-        db, {b.ingredient_id for b in batches} | {i for per in lines.values() for i in per}
+        db, {b.ingredient_id for b in batches} | {i for per in lines.values() for i in per},
+        units_for=user_id, with_units=with_units,
     )
+    if with_units:
+        await attach_display_units(db, user_id, ingredients)
 
     return {
         "today": today,
@@ -217,3 +221,29 @@ def hard_reserved(reservations: dict) -> dict[int, Decimal]:
             if a["manual"]:
                 out[b["batch_id"]] += a["amount"]
     return out
+
+
+async def attach_display_units(db: AsyncSession, user_id, briefs: dict[int, dict]) -> None:
+    """E3(I22): 库存页按「常用单位」显示 —— 取该用户最近一次入库这个食材时用的单位。
+
+    含已用完的批次(余量 0 的入库记录也算「上次怎么买的」)。那个单位已经不可用了
+    (私人单位被删) 或从没入过库(只出现在缺口里) 时退回规范单位。只决定显示, 存储 / 计算不变。
+    一条查询: DISTINCT ON (ingredient_id) 按入库时间倒序取第一条。
+    """
+    if not briefs:
+        return
+    rows = (await db.execute(
+        select(InventoryItem.ingredient_id, InventoryItem.input_unit)
+        .where(InventoryItem.user_id == user_id, InventoryItem.ingredient_id.in_(list(briefs)))
+        .distinct(InventoryItem.ingredient_id)
+        .order_by(
+            InventoryItem.ingredient_id,
+            InventoryItem.created_at.desc(), InventoryItem.id.desc(),
+        )
+    )).all()
+    last_unit = {ing_id: unit for ing_id, unit in rows}
+    for ing_id, brief in briefs.items():
+        unit = last_unit.get(ing_id)
+        brief["display_unit"] = (
+            unit if unit in (brief.get("allowed_units") or ()) else brief["unit"]
+        )

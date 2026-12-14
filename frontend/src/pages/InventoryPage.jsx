@@ -14,7 +14,7 @@ import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
-import { fmtAmount, groupInventory, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
+import { groupInventory, makeAmountFmt, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 
 // 区域: key 用于过滤, labelKey 用于 i18n 显示(键和文案来自 inventoryView, F6); 顶边颜色只属于本页
@@ -64,6 +64,12 @@ export function InventoryPage() {
         [res],
     )
     const ingInfo = (id) => res?.ingredients?.[id] || {}
+    // E3(I22): 每个食材的数量格式化(按最近一次入库用的单位显示)
+    const fmtById = useMemo(
+        () => Object.fromEntries(Object.entries(res?.ingredients || {}).map(([id, b]) => [id, makeAmountFmt(b)])),
+        [res],
+    )
+    const fmtOf = (id) => fmtById[id] || makeAmountFmt(null)
     const nameOf = (id) => localName(ingInfo(id).name, ingInfo(id).name_i18n) || t('inventory.food', { id })
 
     function toggleExpand(key) {
@@ -118,7 +124,7 @@ export function InventoryPage() {
                     <div className="text-sm text-red-800">
                         <span className="font-medium">{t('inventory.shortfallTitle')}</span>{' '}
                         {res.shortfalls
-                            .map((s) => `${nameOf(s.ingredient_id)} ${fmtAmount(s.amount, ingInfo(s.ingredient_id).unit)}`)
+                            .map((s) => `${nameOf(s.ingredient_id)} ${fmtOf(s.ingredient_id).amt(s.amount)}`)
                             .join(t('inventory.listSep'))}
                     </div>
                     <Link
@@ -150,7 +156,7 @@ export function InventoryPage() {
                                             key={g.key}
                                             group={g}
                                             name={nameOf(g.ingredient_id)}
-                                            unit={ingInfo(g.ingredient_id).unit}
+                                            fmt={fmtOf(g.ingredient_id)}
                                             shortfall={shortByIng[g.ingredient_id] || 0}
                                             entriesById={entriesById}
                                             expanded={expanded.has(g.key)}
@@ -172,7 +178,7 @@ export function InventoryPage() {
             <EditInventoryDialog
                 item={editItem}
                 name={editItem ? nameOf(editItem.ingredient_id) : ''}
-                unit={editItem ? ingInfo(editItem.ingredient_id).unit : undefined}
+                ingredient={editItem ? ingInfo(editItem.ingredient_id) : null}
                 onClose={() => setEditItem(null)}
             />
 
