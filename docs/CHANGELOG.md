@@ -990,3 +990,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - `app/ai/services.py`：`_dedupe_or_create_ingredient` 加条件 `coalesce(nutrition_basis_unit, 'g') = 'g'`
 - `tests/ai/test_new_ingredient_language.py`：+4；测试 285 → 289；决策 D-AI10；BACKLOG F1 ✅
+
+## 2026-12-14 — E2：AI 新食材的营养优先用 USDA 数据
+
+- 新增 `app/ai/usda.py`：FoodData Central `/foods/search`（Foundation + SR Legacy）、解析、Redis 缓存 30 天、失败降级
+- `app/ai/services.py`：拆出 `_find_existing_ingredient`；`_prefetch_usda` 并行查没命中的新食材；`_dedupe_or_create_ingredient` 按 FDC 编号复用种子 / 旧食材，或用 USDA 营养新建
+- 迁移 `b8e1f4c2a7d3`：`ingredients.nutrition_source`、`nutrition_ref_fdc_id`（回填）；种子脚本写入这两列；`IngredientRead` 加 `nutrition_source`
+- 配置 `USDA_API_KEY`、`USDA_TIMEOUT_SECONDS`；`.env.example` 同步
+- `tests/ai/test_usda.py`：+11；测试 289 → 300；决策 D-AI11；ERD 同步
