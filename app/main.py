@@ -39,7 +39,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="MealForge API", version="0.1.0", lifespan=lifespan)
-install_error_handlers(app)   # 框架报错也带错误码(F12)
+install_error_handlers(app)   # 框架报错 / 未捕获 500 也带错误码(F12, F13); 必须在 CORS 之前
 
 app.add_middleware(
     CORSMiddleware,

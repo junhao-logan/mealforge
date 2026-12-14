@@ -27,6 +27,8 @@ ERROR_CODES: dict[str, str] = {
     "http.not_found": "路由不存在(框架 404)",
     "http.method_not_allowed": "该路由不支持此 HTTP 方法(框架 405)",
     "http.error": "其他框架 HTTP 错误(兜底); params: status",
+    # ---- 服务端(F13) ----
+    "server.internal_error": "未捕获异常(500), 堆栈只进日志; params: request_id",
     # ---- 通用校验 ----
     "validation.date_range_inverted": "结束日期早于开始日期",
     "validation.date_range_too_large": "日期范围超过上限; params: max_days",
