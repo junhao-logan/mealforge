@@ -113,6 +113,28 @@ async def test_sort_by_name_follows_language(api_client):
 
 
 @ASYNC
+async def test_sort_zh_is_pinyin_order(api_client):
+    """中文按拼音排(I18N-5): 选码位序与拼音序相反的词, 码位序下会排成 牛肉 < 豆腐 < 鸡蛋。
+    没有中文名的按英文规范名排在中文后面(ICU 中文规则里拉丁字母在汉字之后)。"""
+    client, session, _ = api_client
+    egg = await make_ingredient(session, "py egg", name_i18n={"zh": "鸡蛋"})       # ji
+    beef = await make_ingredient(session, "py beef", name_i18n={"zh": "牛肉"})      # niu
+    tofu = await make_ingredient(session, "py tofu", name_i18n={"zh": "豆腐"})      # dou
+    apple = await make_ingredient(session, "py apple", name_i18n={"zh": "苹果"})    # ping
+    plain = await make_ingredient(session, "py plain")                              # 无中文名
+
+    async def order(lang):
+        body = (await client.get("/ingredients", params={
+            "name": "py", "sort": "name", "lang": lang, "limit": 100})).json()
+        return [x["id"] for x in body]
+
+    pinyin = [tofu.id, egg.id, beef.id, apple.id, plain.id]
+    assert await order("zh") == pinyin
+    assert await order("zh-CN") == pinyin                  # 基础语言码同样走拼音序
+    assert await order("en") == [apple.id, beef.id, egg.id, plain.id, tofu.id]   # 英文不受影响
+
+
+@ASYNC
 async def test_sort_lang_validated(api_client):
     client, _, _ = api_client
     r = await client.get("/ingredients", params={"sort": "name", "lang": "zh'; drop"})
