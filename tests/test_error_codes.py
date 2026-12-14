@@ -199,6 +199,58 @@ async def test_other_framework_status_falls_back(anon_client):
 
 
 @ASYNC
+async def test_unhandled_error_is_readable_cross_origin(anon_client, caplog):
+    """未捕获异常(F13): 500 JSON 带错误码 + CORS 头, request_id 与日志对得上, 不回传异常原文。"""
+    from app.core.config import get_settings
+    from app.main import app
+
+    @app.get("/__f13_boom")
+    async def _boom():
+        raise RuntimeError("secret internal detail")
+
+    origin = get_settings().cors_allowed_origins[0]
+    try:
+        with caplog.at_level("ERROR", logger="app.core.error_handlers"):
+            r = await anon_client.get("/__f13_boom", headers={"Origin": origin})
+    finally:
+        app.router.routes.pop()
+    assert r.status_code == 500
+    assert r.headers["access-control-allow-origin"] == origin   # 浏览器读得到响应体
+    detail = r.json()["detail"]
+    assert detail["code"] == "server.internal_error"
+    assert detail["message"] == "Internal server error"
+    request_id = detail["params"]["request_id"]
+    assert re.fullmatch(r"[0-9a-f]{8}", request_id)
+    assert "secret internal detail" not in r.text
+    # 日志里有同一个 request_id 和完整堆栈
+    [record] = [rec for rec in caplog.records if request_id in rec.getMessage()]
+    assert "GET /__f13_boom" in record.getMessage()
+    assert record.exc_info and isinstance(record.exc_info[1], RuntimeError)
+
+
+@ASYNC
+async def test_error_after_response_started_is_not_rewritten(anon_client):
+    """流式响应发到一半出错: 头已发出改不了, 兜底中间件原样抛出(不会伪造第二个响应头)。"""
+    from fastapi.responses import StreamingResponse
+
+    from app.main import app
+
+    async def _chunks():
+        yield b"partial"
+        raise RuntimeError("mid-stream")
+
+    @app.get("/__f13_stream")
+    async def _stream():
+        return StreamingResponse(_chunks())
+
+    try:
+        with pytest.raises(RuntimeError, match="mid-stream"):
+            await anon_client.get("/__f13_stream")
+    finally:
+        app.router.routes.pop()
+
+
+@ASYNC
 async def test_validation_422_keeps_fastapi_shape(api_client):
     """Pydantic 校验 422 刻意不改(I18N-2): 仍是数组, 前端 parseApiError 单独处理。"""
     client, _, _ = api_client
