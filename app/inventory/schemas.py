@@ -6,6 +6,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from app.ingredients.schemas import IngredientUnitRead
+
 
 class InventoryItemCreate(BaseModel):
     """入库一个批次。Week 5: 输入即克(input_unit 暂固定 g),换算 Week 6 接。"""
@@ -105,6 +107,11 @@ class IngredientBrief(BaseModel):
     name: str
     name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名, 前端按语言挑
     unit: str                  # 规范单位(g / ml / 块 ...)
+    # E3(I22): 库存页显示用的单位 = 最近一次入库用的单位(不可用时 = unit) + 换算用的单位列表。
+    # 内部调用 compute_reservations(with_units=False) 时为空
+    display_unit: str | None = None
+    unit_options: list[IngredientUnitRead] = Field(default_factory=list)
+    allowed_units: list[str] = Field(default_factory=list)
 
 
 class ReservationsRead(BaseModel):
