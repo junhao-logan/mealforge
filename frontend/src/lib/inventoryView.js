@@ -16,6 +16,17 @@ export const ZONE_LABEL_KEYS = {
     unzoned: 'inventory.zoneUnzoned',
 }
 
+// 储存区下拉选项(F6: 原先 3 个弹窗各写一份)。'' = 「未指定」(表单里的空选项, 存后端为 null)
+// 顺序由调用方给: 添加弹窗沿用 ZONED_KEYS(常温在前); 编辑 / 入库弹窗是冷藏在前 + 未指定(现状, 未改)
+export const PICKER_ZONE_KEYS = ['fridge', 'pantry', 'freezer', '']
+
+export function zoneOptions(keys) {
+    return keys.map((k) => ({
+        value: k,
+        labelKey: k === '' ? 'inventory.zoneUnspecified' : ZONE_LABEL_KEYS[k],
+    }))
+}
+
 // 数量 + 单位: 最多两位小数、去掉多余的 0。单位按界面语言显示(块 → chunk)
 export function fmtAmount(value, unit) {
     const n = Number(value) || 0

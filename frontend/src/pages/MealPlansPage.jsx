@@ -12,9 +12,9 @@ import { MealEntryCard } from '@/components/mealplan/MealEntryCard'
 import { DeletePlanButton, PlanBar } from '@/components/mealplan/PlanBar'
 import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
+import { useEntryCompletion } from '@/hooks/useEntryCompletion'
 import { useEntryDelete } from '@/hooks/useEntryDelete'
 import { api } from '@/lib/api'
-import { reportRestockLosses } from '@/lib/restock'
 import { parseDate } from '@/lib/inventoryView'
 import { MEAL_OPTIONS, mealLabel } from '@/lib/meals'
 import {
@@ -120,28 +120,8 @@ export function MealPlansPage() {
         }
     }
 
-    async function handleComplete(entry) {
-        try {
-            const res = await call(
-                api.patch,
-                `/meal-plans/${entry.plan_id}/entries/${entry.id}/complete`,
-            )
-            if (res?.shortfalls?.length > 0) {
-                alert(t('mealPlans.shortStock', { count: res.shortfalls.length }))
-            }
-        } catch (e) {
-            alert(e.message || t('meal.completeFailed'))
-        }
-    }
-
-    async function handleUncomplete(entry) {
-        try {
-            const res = await call(api.patch, `/meal-plans/${entry.plan_id}/entries/${entry.id}/uncomplete`)
-            reportRestockLosses(res, t)
-        } catch (e) {
-            alert(e.message || t('meal.uncompleteFailed'))
-        }
-    }
+    // 完成 / 撤销完成(F6 共用); 短缺提示文案本页自己定
+    const { handleComplete, handleUncomplete } = useEntryCompletion('mealPlans.shortStock')
 
     // A5: 已完成的餐次删除时问要不要退回库存(见 useEntryDelete)
     const { requestDelete, dialog: deleteDialog } = useEntryDelete()

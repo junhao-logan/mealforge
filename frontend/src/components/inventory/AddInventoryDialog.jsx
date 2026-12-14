@@ -15,16 +15,13 @@ import { useApi } from '@/hooks/useApi'
 import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
+import { ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 
-// 储存区: value 存后端, labelKey 显示
-const ZONES = [
-    { value: 'pantry', labelKey: 'inventory.zonePantry' },
-    { value: 'fridge', labelKey: 'inventory.zoneFridge' },
-    { value: 'freezer', labelKey: 'inventory.zoneFreezer' },
-]
+// 储存区: value 存后端, labelKey 显示(常温 / 冷藏 / 冷冻, 无「未指定」)
+const ZONES = zoneOptions(ZONED_KEYS)
 
 // 数字去掉多余小数(220.0 → 220, 1.00 → 1)
 function fmtNum(v) {

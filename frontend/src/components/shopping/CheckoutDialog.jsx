@@ -8,15 +8,10 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
-import { fmtAmount } from '@/lib/inventoryView'
+import { fmtAmount, PICKER_ZONE_KEYS, zoneOptions } from '@/lib/inventoryView'
 
 // 储存区: value 存后端, labelKey 显示
-const ZONES = [
-    { value: 'fridge', labelKey: 'inventory.zoneFridge' },
-    { value: 'pantry', labelKey: 'inventory.zonePantry' },
-    { value: 'freezer', labelKey: 'inventory.zoneFreezer' },
-    { value: '', labelKey: 'inventory.zoneUnspecified' },
-]
+const ZONES = zoneOptions(PICKER_ZONE_KEYS)
 
 // checkoutItems: [{ item, name, unit, amount }] —— 勾选且填了量的(每个显示行一个代表 item)
 export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, onPartial }) {

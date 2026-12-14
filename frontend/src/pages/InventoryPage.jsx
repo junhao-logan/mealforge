@@ -14,17 +14,20 @@ import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
-import { fmtAmount, groupInventory } from '@/lib/inventoryView'
+import { fmtAmount, groupInventory, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 
-// 区域: key 用于过滤, labelKey 用于 i18n 显示
-const ZONES = [
-    { key: 'pantry', labelKey: 'inventory.zonePantry', accent: 'border-t-amber-400' },
-    { key: 'fridge', labelKey: 'inventory.zoneFridge', accent: 'border-t-sky-400' },
-    { key: 'freezer', labelKey: 'inventory.zoneFreezer', accent: 'border-t-indigo-400' },
-]
+// 区域: key 用于过滤, labelKey 用于 i18n 显示(键和文案来自 inventoryView, F6); 顶边颜色只属于本页
+const ZONE_ACCENTS = {
+    pantry: 'border-t-amber-400',
+    fridge: 'border-t-sky-400',
+    freezer: 'border-t-indigo-400',
+    unzoned: 'border-t-slate-300',
+}
+const zoneCard = (key) => ({ key, labelKey: ZONE_LABEL_KEYS[key], accent: ZONE_ACCENTS[key] })
+const ZONES = ZONED_KEYS.map(zoneCard)
 // 未指定区(灰): location 不在三区(含 null)。采购回流未分区的落这里。
-const UNZONED_ZONE = { key: 'unzoned', labelKey: 'inventory.zoneUnzoned', accent: 'border-t-slate-300' }
+const UNZONED_ZONE = zoneCard('unzoned')
 
 // 「未预留」排前/排后: 每个浏览器自己记住(纯显示偏好)
 const SORT_KEY = 'mf_inv_free_first'
