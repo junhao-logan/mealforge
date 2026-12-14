@@ -1009,3 +1009,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `RecipeIngredientRead` 新增 `ingredient_nutrition_source`
 - 前端新增 `components/common/NutritionSourceBadge.jsx`；`RecipeDetailPage` 配料 + 营养总计提示、`AddInventoryDialog` 选食材列表接入；en / zh 新增 `nutritionSource` 5 个 key
 - 测试 307 → 308
+
+## 2026-12-14 — F7：构建依赖固定
+
+- `Dockerfile`：`uv:latest` → 单独 FROM 阶段 `ghcr.io/astral-sh/uv:0.13.15@sha256:9e1a…0027`
+- `.github/workflows/fly-deploy.yml`：`astral-sh/setup-uv` 钉 SHA（v5.4.2）+ `version: 0.13.15`；`setup-flyctl@master` → 钉 SHA（v1.6）+ `version: 0.5.33`
+- `.github/workflows/prod-readonly-check.yml`：flyctl 同上
+- 新增 `.github/dependabot.yml`（每月，github-actions + docker）
+- 测试 308（无变化）；决策 DEP14；BACKLOG F7 ✅

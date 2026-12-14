@@ -25,6 +25,7 @@
 - **前端数据缓存完成**（D-F9）：React Query，回到看过的页面直接显示缓存、后台刷新，不再每次闪「加载中」；前端 lint 0 警告。
 - **生产稳健性小修完成**（BACKLOG F2 / F3 / F4）：线上只读诊断、默认计划唯一约束、生产开启 azp 校验且留空拒绝启动、迁移走 Neon 直连。
 - **第 4 批（AI 语言收尾）完成**：① F11 单菜谱生成跟随界面语言 ✅（D-AI7）；② F10 AI 新建食材带中英名 ✅（D-AI8，技术债 #23 ✅）；③ 单菜谱支持「不限库存」✅（D-AI9，顺带修 F1 单菜谱部分）；④ F1 剩余部分 ✅（D-AI10：AI 新食材查重只复用按克计量的食材）；⑤ E2 新食材营养优先用 USDA ✅（D-AI11，需线上配 `USDA_API_KEY`）；⑥ B4.4 查重命中但热量差太多时 USDA 仲裁 ✅（D-AI12）—— **第 4 批完成**。
+- **构建依赖固定完成**（BACKLOG F7，DEP14）：Docker 的 uv 镜像钉 digest，第三方 action 钉 commit SHA，uv / flyctl 版本固定，Dependabot 每月自动开升级 PR。
 - **下一步**：待定（见 `BACKLOG.md`）。
 
 ---
@@ -230,6 +231,11 @@
 - **实现**：菜谱配料响应加 `ingredient_nutrition_source`；新组件 `NutritionSourceBadge`（USDA 淡灰 / AI 估算琥珀色 / 手填不显示），用在菜谱详情配料和加库存选食材列表；菜谱含 AI 估算配料时营养总计下加一行提示；en / zh 新增 `nutritionSource` 5 个 key。
 - **测试**：+1（菜谱详情配料带营养来源）。307 → 308。
 - **简历素材**：「数据可信度可视化：区分权威数据源（USDA）与 LLM 估算并在界面标出，让用户知道哪些营养数字可信」。
+
+### 29. 构建依赖固定（F7，见 DECISIONS DEP14）
+- **实现**：Dockerfile uv 镜像 `0.13.15@sha256:…`（单独 FROM 阶段）；`setup-uv`、`setup-flyctl` 钉 commit SHA 并带版本注释；CI uv 固定 0.13.15，flyctl 固定 0.5.33（部署与只读诊断一致）；新增 `.github/dependabot.yml`（每月，github-actions + docker，python 只升 3.12 补丁）。
+- **验证**：用 uv 0.13.15 跑 `uv sync --locked`（锁文件不变）、ruff、迁移、测试 308 passed；部署步骤合并后在 main 上确认。
+- **简历素材**：「把 CI/CD 与容器构建的工具链钉到不可变的 digest / commit SHA，配合 Dependabot 自动升级，实现可复现构建并降低供应链风险」。
 
 ### 协作 / 环境踩坑
 - **交付方式**：完整文件打 zip。只改前端的从 `frontend/` 解压（`cp /mnt/c/Users/*/Downloads/xxx.zip ~/projects/mealforge/frontend/`）；前后端都改的从仓库根解压（`~/projects/mealforge/`）。
