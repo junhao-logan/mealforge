@@ -21,7 +21,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Set up flyctl
-        uses: superfly/flyctl-actions/setup-flyctl@master
+        # 与 fly-deploy.yml 同一版本(DEP14), 升级时两处一起改
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1.6
+        with:
+          version: "0.5.33"
       - name: Run read-only check
         run: flyctl ssh console -a mealforge -C "python -m app.ops.${{ inputs.check }}"
         env:
