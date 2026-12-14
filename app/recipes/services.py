@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.ingredients.models import Ingredient
+from app.ingredients.units import options_for, unit_factor
 from app.inventory.models import InventoryItem
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
 
@@ -20,26 +21,23 @@ def recipe_visible_to(user_id):
 def resolve_quantity(
     ingredient: Ingredient, input_amount: Decimal, input_unit: str
 ) -> Decimal:
-    """把'用户单位 + 数量'换算成该食材【规范单位】下的量(A2)。
+    """把'用户单位 + 数量'换算成该食材【规范单位】下的量(A2, E1)。
 
     规范单位 = ingredient.nutrition_basis_unit(质量食材为 'g'/'ml', 单位本位为 '块'/'个' 等)。
-      · input_unit == 规范单位 → 直接返回(已是规范单位下的量)
-      · 规范单位是质量(g/ml) 且 input_unit == 展示单位(default_unit) → × grams_per_unit
-        (库存/审核食材可用克或其份量单位, 如鸡胸: piece → ×120g)
-      · 其他 → 422(单位本位食材只接受它自己的单位, 不给克)
+    可选单位与系数来自 ingredient.unit_options(D-E1): 规范单位(×1)、展示单位(× grams_per_unit)、
+    固定换算(斤 / 两 / kg…)、自定义单位(ingredient_units 表, 需先 attach_custom_units ——
+    ensure_visible_ingredients 已经挂好)。不在其中 → 422。
     兜底: 未从 DB 刷新时 nutrition_basis_unit 可能为 None, 视为 'g'。
     """
-    canonical = ingredient.nutrition_basis_unit or "g"
-    if input_unit == canonical:
-        return _within_limit(ingredient, input_amount)
-    if canonical in ("g", "ml") and input_unit == ingredient.default_unit:
-        return _within_limit(ingredient, input_amount * ingredient.grams_per_unit)
+    factor = unit_factor(ingredient, input_unit)
+    if factor is not None:
+        return _within_limit(ingredient, input_amount * factor)
+    allowed = [o["unit"] for o in options_for(ingredient)]
     raise AppError(
         422, "ingredient.unit_not_allowed",
-        f"Ingredient '{ingredient.name}' only supports units {ingredient.allowed_units}, "
-        f"got '{input_unit}'",
+        f"Ingredient '{ingredient.name}' only supports units {allowed}, got '{input_unit}'",
         name=ingredient.name, name_i18n=ingredient.name_i18n or {},
-        unit=input_unit, allowed=list(ingredient.allowed_units),
+        unit=input_unit, allowed=allowed,
     )
 
 

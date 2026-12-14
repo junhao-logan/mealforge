@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.errors import AppError
 from app.ingredients.models import Ingredient
+from app.ingredients.units import attach_custom_units
 
 
 def normalize_name(name: str) -> str:
@@ -111,7 +112,8 @@ def visible_to(user_id):
 async def ensure_visible_ingredients(
     db: AsyncSession, user_id, ids: Iterable[int]
 ) -> dict[int, Ingredient]:
-    """按 id 批量取「当前用户看得见」的食材; 有任何一个不存在或不可见 → 404(不泄漏存在性)。"""
+    """按 id 批量取「当前用户看得见」的食材; 有任何一个不存在或不可见 → 404(不泄漏存在性)。
+    返回的食材已挂好该用户可用的自定义单位(E1)。"""
     wanted = {i for i in ids if i is not None}
     if not wanted:
         return {}
@@ -125,6 +127,8 @@ async def ensure_visible_ingredients(
         raise AppError(
             404, "ingredient.not_found", f"Ingredient {missing[0]} not found", id=missing[0]
         )
+    # 写入口紧接着要按用户单位换算(resolve_quantity), 顺手挂上「内置 + 本人」的自定义单位(E1)
+    await attach_custom_units(db, user_id, found.values())
     return found
 
 

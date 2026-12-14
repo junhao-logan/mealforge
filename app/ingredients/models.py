@@ -131,16 +131,25 @@ class Ingredient(Base):
     )
 
     @property
+    def unit_options(self) -> list[dict]:
+        """该食材对【当前用户】可选的全部单位及换算(E1, D-E1), 顺序即前端下拉顺序。
+
+        每项 {id, unit, amount_in_canonical, kind, defined_by, deletable};
+        来源见 app/ingredients/units.py。
+        自定义单位(ingredient_units 表)要先由 attach_custom_units 挂到实例上, 没挂就只有内置的几种。
+        """
+        from app.ingredients.units import options_for  # 避免循环 import
+        return options_for(self)
+
+    @property
     def allowed_units(self) -> list[str]:
-        """该食材在库存/菜谱里可选的单位。
-        · 质量食材(规范单位 g/ml): [展示单位(如 piece), 规范单位] —— 库存/审核食材可用克。
-        · 单位本位食材(规范单位为 块/个 等): 只可选它自己的单位, 不给克。
+        """该食材在库存/菜谱里可选的单位名(unit_options 的单位列)。
+        · 质量食材(规范单位 g/ml): [展示单位(如 piece), 规范单位, 固定换算(kg/斤/两…), 自定义单位]
+        · 单位本位食材(规范单位为 块/个 等): [规范单位, 自定义单位]
+          —— 没自定义过就只有它自己, 不给克。
         兜底: 未从 DB 刷新时 nutrition_basis_unit 可能为 None, 视为 'g'。
         """
-        canonical = self.nutrition_basis_unit or "g"
-        if canonical in ("g", "ml") and self.default_unit and self.default_unit != canonical:
-            return [self.default_unit, canonical]
-        return [canonical]
+        return [o["unit"] for o in self.unit_options]
 
     __table_args__ = (
         CheckConstraint(
@@ -181,3 +190,52 @@ event.listen(
     DDL("CREATE COLLATION IF NOT EXISTS zh_pinyin (provider = icu, locale = 'zh')")
     .execute_if(dialect="postgresql"),
 )
+
+
+class IngredientUnit(Base):
+    """食材的自定义单位(E1, D-E1): 「1 碗 = 150 g」这样的换算系数, 不存第二套营养。
+
+    · created_by_user_id 为空 = 跟着食材走的内置单位(谁能看到食材谁就能用); 非空 = 某用户的私人单位,
+      可以挂在内置(global)食材上, 只有本人看得到 —— 所以用表而不是食材上的 JSONB 列。
+    · 存储一律是规范单位量(库存 / 配方 / 采购), 单位只在输入那一刻换算(resolve_quantity);
+      删掉或重建单位不影响历史数据(D5 快照)。
+    · 食材自带的展示单位(default_unit + grams_per_unit, D4)和固定换算(kg / 斤 / 两…)
+      不进这张表, 见 units.py。
+    """
+    __tablename__ = "ingredient_units"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ingredient_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ingredients.id", ondelete="CASCADE"), nullable=False
+    )
+    unit: Mapped[str] = mapped_column(String(20), nullable=False)
+    # 1 个该单位 = 多少规范单位量(如 碗 → 150 表示 1 碗 = 150 g; 片 → 0.25 表示 1 片 = 0.25 块)
+    amount_in_canonical: Mapped[Decimal] = mapped_column(Numeric(14, 6), nullable=False)
+    # 用户怎么定义的: 'amount'(直接填换算量)/ 'nutrition'(填这一单位的营养, 按热量反推换算量)
+    defined_by: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=text("'amount'")
+    )
+    # defined_by='nutrition' 时用户原样填的营养 {calories, protein, carbs, fat}(展示 / 以后核对用)
+    entered_nutrition: Mapped[dict | None] = mapped_column(JSONB)
+    created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE")
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("amount_in_canonical > 0", name="ingredient_unit_amount_positive"),
+        CheckConstraint(
+            "defined_by IN ('amount', 'nutrition')", name="ingredient_unit_defined_by"
+        ),
+        # 同一食材同名单位: 内置的唯一; 每个用户自己的唯一(私人单位与内置同名由接口拦, 不靠约束)
+        Index(
+            "uq_ingredient_units_builtin", "ingredient_id", "unit", unique=True,
+            postgresql_where=text("created_by_user_id IS NULL"),
+        ),
+        Index(
+            "uq_ingredient_units_user", "ingredient_id", "created_by_user_id", "unit",
+            unique=True, postgresql_where=text("created_by_user_id IS NOT NULL"),
+        ),
+    )
