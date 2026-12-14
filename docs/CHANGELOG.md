@@ -985,3 +985,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ai/services.py`：`build_ai_recipe` 统一建 AI 菜谱（`persist_new_recipe` 改为它的薄包装）；`_validate_lines` 共用；删除 `_inventory_catalog`
 - 前端：`GenerateRecipeDialog` 加「食材来源」切换（默认不限）；`SrcBtn` 抽到 `components/common/`；en / zh 新增 5 个 key，改 2 个文案
 - `tests/ai/test_generate_recipe_sources.py`：+9；测试 276 → 285；决策 D-AI9；BACKLOG F1 单菜谱部分 ✅
+
+## 2026-12-14 — F1：AI 新食材查重只复用按克计量的食材
+
+- `app/ai/services.py`：`_dedupe_or_create_ingredient` 加条件 `coalesce(nutrition_basis_unit, 'g') = 'g'`
+- `tests/ai/test_new_ingredient_language.py`：+4；测试 285 → 289；决策 D-AI10；BACKLOG F1 ✅
