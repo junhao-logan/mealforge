@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 from decimal import Decimal
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -138,7 +138,9 @@ async def _dedupe_or_create_ingredient(
     去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。
     F10: AI 给的其他语言名也参与去重
     (中文建过「小白菜」, 英文生成的 Bok choy 带着 zh=小白菜 也能命中)。
-    优先级: new_name 命中规范名 > 其他任何命中; 同级按 id。"""
+    优先级: new_name 命中规范名 > 其他任何命中; 同级按 id。
+    F1: 只复用按克计量的食材 —— 新食材用量是克, 命中「块」本位食材会把 200 克当成 200 块,
+    而一块多少克未知、没法换算; 只命中这类食材时按克新建一个(可能与它同名)。"""
     norm = normalize_name(name)
     i18n = new_ingredient_names(name, names, language)
     candidates = {norm} | {normalize_name(v) for v in i18n.values()}
@@ -150,6 +152,7 @@ async def _dedupe_or_create_ingredient(
                 *(translated_name_equals(c) for c in sorted(candidates)),
             ),
             visible_to(user.id),
+            func.coalesce(Ingredient.nutrition_basis_unit, "g") == "g",
         ).order_by(canonical_hit.desc(), Ingredient.id).limit(1)
     )).scalar_one_or_none()
     if ing is not None:
