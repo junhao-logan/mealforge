@@ -1,0 +1,115 @@
+{
+  "meta": {
+    "label": "I18 最近使用（拆两段）",
+    "measured_at": "2026-12-14T09:07:43+00:00",
+    "git_sha": "059bcbb",
+    "ingredients": 100050,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "db_collation": "C.UTF-8",
+    "python": "3.12.3",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "warmup": 20,
+    "runs": 200
+  },
+  "results": [
+    {
+      "scenario": "食材搜索 · 英文常见词 chicken",
+      "path": "/ingredients?name=chicken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 12.04,
+      "p95_ms": 14.02,
+      "p99_ms": 16.78,
+      "mean_ms": 12.34,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 中文常见词 鸡胸",
+      "path": "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 18.83,
+      "p95_ms": 20.35,
+      "p99_ms": 21.66,
+      "mean_ms": 18.55,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 精确长词(少量命中)",
+      "path": "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 7.07,
+      "p95_ms": 7.68,
+      "p99_ms": 9.01,
+      "mean_ms": 7.13,
+      "items": 5
+    },
+    {
+      "scenario": "食材搜索 · 无结果 zzzz",
+      "path": "/ingredients?name=zzzz&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 5.13,
+      "p95_ms": 5.56,
+      "p99_ms": 6.54,
+      "mean_ms": 5.19,
+      "items": 0
+    },
+    {
+      "scenario": "食材浏览 · 按中文名排序",
+      "path": "/ingredients?limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 40.16,
+      "p95_ms": 43.42,
+      "p99_ms": 45.11,
+      "mean_ms": 40.35,
+      "items": 50
+    },
+    {
+      "scenario": "食材浏览 · 最近使用(打开弹窗)",
+      "path": "/ingredients?limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 7.21,
+      "p95_ms": 7.88,
+      "p99_ms": 8.55,
+      "mean_ms": 7.14,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 词中间 breast",
+      "path": "/ingredients?name=breast&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 10.36,
+      "p95_ms": 11.77,
+      "p99_ms": 12.81,
+      "mean_ms": 10.16,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 单个汉字 蛋",
+      "path": "/ingredients?name=蛋&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 18.85,
+      "p95_ms": 20.39,
+      "p99_ms": 21.7,
+      "mean_ms": 18.95,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 拼写容错 chiken",
+      "path": "/ingredients?name=chiken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 61.95,
+      "p95_ms": 65.39,
+      "p99_ms": 66.65,
+      "mean_ms": 62.26,
+      "items": 50
+    }
+  ],
+  "explain": {
+    "search_common_en": "Limit  (cost=4901.88..4902.00 rows=50 width=507) (actual time=8.254..8.262 rows=50 loops=1)\n  Buffers: shared hit=2708\n  ->  Sort  (cost=4901.88..4911.98 rows=4040 width=507) (actual time=8.252..8.257 rows=50 loops=1)\n        Sort Key: (CASE WHEN ((('\n'::text || ingredients.search_text) || '\n'::text) ~~ '%\nchicken\n%'::text) THEN 0 WHEN ((('\n'::text || ingredients.search_text) || '\n'::text) ~~ '%\nchicken%'::text) THEN 1 ELSE 2 END), last_used.last_used_at DESC NULLS LAST, ingredients.id DESC\n        Sort Method: top-N heapsort  Memory: 76kB\n        Buffers: shared hit=2708\n        ->  Hash Left Join  (cost=174.98..4767.67 rows=4040 width=507) (actual time=1.786..5.955 rows=3992 loops=1)\n              Hash Cond: (ingredients.id = last_used.ingredient_id)\n              Buffers: shared hit=2708\n              ->  Bitmap Heap Scan on ingredients  (cost=101.73..4623.22 rows=4040 width=495) (actual time=1.226..4.125 rows=3992 loops=1)\n                    Recheck Cond: (search_text ~~ '%chicken%'::text)\n                    Filter: (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                    Heap Blocks: exact=2651\n                    Buffers: shared hit=2682\n                    ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..100.72 rows=4042 width=0) (actual time=0.959..0.959 rows=3992 loops=1)\n                          Index Cond: (search_text ~~ '%chicken%'::text)\n                          Buffers: shared hit=31\n              ->  Hash  (cost=69.50..69.50 rows=300 width=16) (actual time=0.553..0.555 rows=300 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 23kB\n                    Buffers: shared hit=26\n                    ->  Subquery Scan on last_used  (cost=63.50..69.50 rows=300 width=16) (actual time=0.488..0.530 rows=300 loops=1)\n                          Buffers: shared hit=26\n                          ->  HashAggregate  (cost=63.50..66.50 rows=300 width=16) (actual time=0.487..0.509 rows=300 loops=1)\n                                Group Key: inventory_transactions.ingredient_id\n                                Batches: 1  Memory Usage: 61kB\n                                Buffers: shared hit=26\n                                ->  Seq Scan on inventory_transactions  (cost=0.00..56.00 rows=1500 width=16) (actual time=0.006..0.253 rows=2000 loops=1)\n                                      Filter: (((reason)::text = ANY ('{purchase,meal_consumption}'::text[])) AND (user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                                      Buffers: shared hit=26\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.234 ms\nExecution Time: 8.314 ms",
+    "search_common_zh": "Limit  (cost=6131.37..6137.20 rows=50 width=531) (actual time=11.755..14.309 rows=50 loops=1)\n  Buffers: shared hit=4503\n  ->  Gather Merge  (cost=6131.37..6327.85 rows=1684 width=531) (actual time=11.754..14.302 rows=50 loops=1)\n        Workers Planned: 2\n        Workers Launched: 2\n        Buffers: shared hit=4503\n        ->  Sort  (cost=5131.34..5133.45 rows=842 width=531) (actual time=9.514..9.517 rows=40 loops=3)\n              Sort Key: (CASE WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\n鸡胸\n%'::text) THEN 0 WHEN ((('\n'::text || search_text) || '\n'::text) ~~ '%\n鸡胸%'::text) THEN 1 ELSE 2 END), ((COALESCE(lower((name_i18n ->> 'zh'::text)), (name_normalized)::text))::text) COLLATE zh_pinyin, id\n              Sort Method: top-N heapsort  Memory: 68kB\n              Buffers: shared hit=4503\n              Worker 0:  Sort Method: top-N heapsort  Memory: 68kB\n              Worker 1:  Sort Method: top-N heapsort  Memory: 67kB\n              ->  Parallel Seq Scan on ingredients  (cost=0.00..5103.37 rows=842 width=531) (actual time=0.061..8.491 rows=659 loops=3)\n                    Filter: ((search_text ~~ '%鸡胸%'::text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid)))\n                    Rows Removed by Filter: 32691\n                    Buffers: shared hit=4357\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.131 ms\nExecution Time: 14.357 ms",
+    "search_rare": "Limit  (cost=422.06..422.08 rows=10 width=507) (actual time=2.337..2.340 rows=5 loops=1)\n  Buffers: shared hit=155\n  ->  Sort  (cost=422.06..422.08 rows=10 width=507) (actual time=2.335..2.337 rows=5 loops=1)\n        Sort Key: (CASE WHEN ((('\n'::text || ingredients.search_text) || '\n'::text) ~~ '%\nwalnuts, premium, smoked\n%'::text) THEN 0 WHEN ((('\n'::text || ingredients.search_text) || '\n'::text) ~~ '%\nwalnuts, premium, smoked%'::text) THEN 1 ELSE 2 END), last_used.last_used_at DESC NULLS LAST, ingredients.id DESC\n        Sort Method: quicksort  Memory: 27kB\n        Buffers: shared hit=155\n        ->  Hash Left Join  (cost=382.98..421.89 rows=10 width=507) (actual time=2.318..2.328 rows=5 loops=1)\n              Hash Cond: (ingredients.id = last_used.ingredient_id)\n              Buffers: shared hit=155\n              ->  Bitmap Heap Scan on ingredients  (cost=309.73..348.47 rows=10 width=495) (actual time=1.796..1.803 rows=5 loops=1)\n                    Recheck Cond: (search_text ~~ '%walnuts, premium, smoked%'::text)\n                    Filter: (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                    Heap Blocks: exact=5\n                    Buffers: shared hit=129\n                    ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..309.73 rows=10 width=0) (actual time=1.784..1.784 rows=5 loops=1)\n                          Index Cond: (search_text ~~ '%walnuts, premium, smoked%'::text)\n                          Buffers: shared hit=124\n              ->  Hash  (cost=69.50..69.50 rows=300 width=16) (actual time=0.515..0.515 rows=300 loops=1)\n                    Buckets: 1024  Batches: 1  Memory Usage: 23kB\n                    Buffers: shared hit=26\n                    ->  Subquery Scan on last_used  (cost=63.50..69.50 rows=300 width=16) (actual time=0.447..0.488 rows=300 loops=1)\n                          Buffers: shared hit=26\n                          ->  HashAggregate  (cost=63.50..66.50 rows=300 width=16) (actual time=0.445..0.467 rows=300 loops=1)\n                                Group Key: inventory_transactions.ingredient_id\n                                Batches: 1  Memory Usage: 61kB\n                                Buffers: shared hit=26\n                                ->  Seq Scan on inventory_transactions  (cost=0.00..56.00 rows=1500 width=16) (actual time=0.007..0.244 rows=2000 loops=1)\n                                      Filter: (((reason)::text = ANY ('{purchase,meal_consumption}'::text[])) AND (user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                                      Buffers: shared hit=26\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.235 ms\nExecution Time: 2.381 ms",
+    "search_miss": "Limit  (cost=102.57..102.59 rows=10 width=499) (actual time=0.010..0.011 rows=0 loops=1)\n  Buffers: shared hit=9\n  ->  Sort  (cost=102.57..102.59 rows=10 width=499) (actual time=0.010..0.010 rows=0 loops=1)\n        Sort Key: (('zzzz'::text <<-> search_text)), id\n        Sort Method: quicksort  Memory: 25kB\n        Buffers: shared hit=9\n        ->  Bitmap Heap Scan on ingredients  (cost=63.64..102.40 rows=10 width=499) (actual time=0.008..0.008 rows=0 loops=1)\n              Filter: (('zzzz'::text <% search_text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid)))\n              Buffers: shared hit=9\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..63.64 rows=10 width=0) (actual time=0.007..0.007 rows=0 loops=1)\n                    Index Cond: (search_text %> 'zzzz'::text)\n                    Buffers: shared hit=9\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.489 ms\nExecution Time: 0.023 ms",
+    "search_fuzzy": "Limit  (cost=149.22..149.25 rows=10 width=499) (actual time=28.613..28.615 rows=0 loops=1)\n  Buffers: shared hit=2703\n  ->  Sort  (cost=149.22..149.25 rows=10 width=499) (actual time=28.610..28.612 rows=0 loops=1)\n        Sort Key: (('chiken'::text <<-> search_text)), id\n        Sort Method: quicksort  Memory: 25kB\n        Buffers: shared hit=2703\n        ->  Bitmap Heap Scan on ingredients  (cost=110.30..149.06 rows=10 width=499) (actual time=28.604..28.605 rows=0 loops=1)\n              Filter: (('chiken'::text <% search_text) AND (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid)))\n              Rows Removed by Filter: 3992\n              Heap Blocks: exact=2651\n              Buffers: shared hit=2703\n              ->  Bitmap Index Scan on idx_ingredients_search_trgm  (cost=0.00..110.29 rows=10 width=0) (actual time=1.152..1.153 rows=3992 loops=1)\n                    Index Cond: (search_text %> 'chiken'::text)\n                    Buffers: shared hit=52\nPlanning:\n  Buffers: shared hit=2\nPlanning Time: 0.602 ms\nExecution Time: 28.650 ms",
+    "browse_recent": "Limit  (cost=2117.97..2118.09 rows=50 width=503) (actual time=1.503..1.510 rows=50 loops=1)\n  Buffers: shared hit=926\n  ->  Sort  (cost=2117.97..2118.72 rows=300 width=503) (actual time=1.502..1.505 rows=50 loops=1)\n        Sort Key: (max(inventory_transactions.occurred_at)) DESC, ingredients.id DESC\n        Sort Method: top-N heapsort  Memory: 67kB\n        Buffers: shared hit=926\n        ->  Nested Loop  (cost=63.79..2108.00 rows=300 width=503) (actual time=0.435..1.368 rows=300 loops=1)\n              Buffers: shared hit=926\n              ->  HashAggregate  (cost=63.50..66.50 rows=300 width=16) (actual time=0.424..0.489 rows=300 loops=1)\n                    Group Key: inventory_transactions.ingredient_id\n                    Batches: 1  Memory Usage: 61kB\n                    Buffers: shared hit=26\n                    ->  Seq Scan on inventory_transactions  (cost=0.00..56.00 rows=1500 width=16) (actual time=0.005..0.231 rows=2000 loops=1)\n                          Filter: (((reason)::text = ANY ('{purchase,meal_consumption}'::text[])) AND (user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                          Buffers: shared hit=26\n              ->  Index Scan using pk_ingredients on ingredients  (cost=0.29..6.79 rows=1 width=495) (actual time=0.003..0.003 rows=1 loops=300)\n                    Index Cond: (id = inventory_transactions.ingredient_id)\n                    Filter: (((visibility)::text = 'global'::text) OR (created_by_user_id = '7140153d-8ba1-468f-b3cd-e23f0d43cb98'::uuid))\n                    Buffers: shared hit=900\nPlanning:\n  Buffers: shared hit=1\nPlanning Time: 0.183 ms\nExecution Time: 1.549 ms"
+  }
+}

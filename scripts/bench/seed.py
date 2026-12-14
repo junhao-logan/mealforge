@@ -12,6 +12,7 @@
 - 200 道菜谱(各 1 个做法、6 样配料, 营养已算好)
 - 4 个周计划(从 14 天前到 13 天后), 每天 3 餐, 过去的已完成
 - 300 批库存、1 张进行中的采购清单(30 项)
+- 2000 条库存流水(90 天内的入库 / 餐次扣减, I20 最近使用排序用)
 """
 from __future__ import annotations
 
@@ -29,7 +30,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from app.ai import models as _ai  # noqa: F401  (import 全部 model, 外键才解析得到)
 from app.core.config import get_settings
 from app.ingredients.models import Ingredient
-from app.inventory.models import InventoryItem
+from app.inventory.models import InventoryItem, InventoryTransaction
 from app.meal_plans.models import MealPlan, MealPlanEntry
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
 from app.shopping.models import ShoppingList, ShoppingListItem
@@ -195,6 +196,15 @@ async def seed(n_ingredients: int) -> None:
             "shopping_list_id": sl.id, "ingredient_id": iid, "source": "auto",
             "needed_grams": Decimal(rng.randint(50, 500)),
         } for iid in rng.sample(pool, 30)])
+
+        # 库存流水(I20「最近使用」排序读它): 90 天保留期内一个重度用户的量,
+        # 2000 条入库 / 餐次扣减。放在最后生成, 前面数据的随机序列与旧基线一致
+        await _bulk(s, InventoryTransaction, [{
+            "user_id": user.id, "ingredient_id": rng.choice(pool),
+            "delta_grams": Decimal(100),
+            "reason": rng.choice(["purchase", "meal_consumption"]),
+            "occurred_at": now - timedelta(minutes=rng.randint(0, 90 * 24 * 60)),
+        } for _ in range(2000)])
         await s.commit()
 
     async with engine.connect() as conn:   # 更新统计信息, 让执行计划贴近长期运行的库
@@ -202,7 +212,7 @@ async def seed(n_ingredients: int) -> None:
         await conn.execute(text("VACUUM ANALYZE"))
         n = (await conn.execute(select(Ingredient.id).order_by(Ingredient.id.desc()).limit(1)))
         print(f"done: ingredients={n.scalar()} recipes=200 entries={len(entries)} "
-              f"inventory=300 shopping_items=30 (today={today.isoformat()})")
+              f"inventory=300 shopping_items=30 transactions=2000 (today={today.isoformat()})")
     await engine.dispose()
 
 
