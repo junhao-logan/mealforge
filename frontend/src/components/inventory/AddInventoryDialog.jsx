@@ -17,6 +17,7 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
 import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
+import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 
 // 储存区: value 存后端, labelKey 显示
 const ZONES = [
@@ -151,6 +152,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
                                 {ing.visibility === 'private' && (
                                     <span className="text-xs text-slate-400">{t('recipes.private')}</span>
                                 )}
+                                <NutritionSourceBadge source={ing.nutrition_source} />
                             </div>
                             {ing.per_100g_calories !== null && ing.per_100g_calories !== undefined && (
                                 <div className="mt-0.5 text-xs text-slate-400">

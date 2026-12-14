@@ -48,6 +48,10 @@ class RecipeIngredientRead(BaseModel):
     ingredient_name_i18n: dict[str, str] = Field(
         default_factory=dict, validation_alias=AliasPath("ingredient", "name_i18n")
     )
+    # 营养来源(D-AI11): 'usda' / 'ai_estimate' / None —— 前端打「USDA / AI 估算」标签
+    ingredient_nutrition_source: str | None = Field(
+        default=None, validation_alias=AliasPath("ingredient", "nutrition_source")
+    )
 
 
 class RecipeVariantRead(BaseModel):

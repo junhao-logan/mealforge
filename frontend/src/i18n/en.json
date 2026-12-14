@@ -430,5 +430,12 @@
       "draft_unknown_ingredient": "The draft uses a food that no longer exists (#{{id}}). Please regenerate.",
       "draft_invalid": "The draft is no longer valid. Please regenerate."
     }
+  },
+  "nutritionSource": {
+    "usda": "USDA",
+    "usdaHint": "Nutrition from USDA FoodData Central",
+    "ai": "AI estimate",
+    "aiHint": "Nutrition estimated by AI; may be inaccurate",
+    "someEstimated": "Some ingredients' nutrition is estimated by AI and may be inaccurate."
   }
 }

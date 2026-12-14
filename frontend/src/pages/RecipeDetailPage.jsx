@@ -8,6 +8,7 @@ import { Card } from '@/components/ui/card'
 import { useApiQuery } from '@/hooks/useApiQuery'
 import { fmtAmount } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
+import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 
 // 来源 → 文案 key(与菜谱列表页一致)
 const SOURCE_KEY = {
@@ -93,6 +94,9 @@ function VariantSection({ variant: v }) {
                 <NutritionStat label={t('macro.carbs')} value={v.total_carbs_g} unit="g" />
                 <NutritionStat label={t('macro.fat')} value={v.total_fat_g} unit="g" />
             </div>
+            {v.ingredients.some((ing) => ing.ingredient_nutrition_source === 'ai_estimate') && (
+                <p className="-mt-3 mb-5 text-xs text-amber-700">{t('nutritionSource.someEstimated')}</p>
+            )}
 
             {/* 配料: 按录入时的数量 + 单位显示(单位按界面语言, 如 块 → chunk) */}
             <div className="mb-5">
@@ -100,7 +104,10 @@ function VariantSection({ variant: v }) {
                 <div className="space-y-1">
                     {v.ingredients.map((ing) => (
                         <div key={ing.id} className="flex justify-between text-sm text-slate-600">
-                            <span>{localName(ing.ingredient_name, ing.ingredient_name_i18n) || t('inventory.food', { id: ing.ingredient_id })}</span>
+                            <span className="flex items-center gap-1.5">
+                                {localName(ing.ingredient_name, ing.ingredient_name_i18n) || t('inventory.food', { id: ing.ingredient_id })}
+                                <NutritionSourceBadge source={ing.ingredient_nutrition_source} />
+                            </span>
                             <span className="text-slate-400">{fmtAmount(ing.input_amount, ing.input_unit)}</span>
                         </div>
                     ))}

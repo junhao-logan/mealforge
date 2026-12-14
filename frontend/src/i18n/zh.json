@@ -430,5 +430,12 @@
       "draft_unknown_ingredient": "草稿用到的食材已不存在（#{{id}}），请重新生成。",
       "draft_invalid": "草稿已失效，请重新生成。"
     }
+  },
+  "nutritionSource": {
+    "usda": "USDA",
+    "usdaHint": "营养数据来自 USDA FoodData Central",
+    "ai": "AI 估算",
+    "aiHint": "营养由 AI 估算，可能不准",
+    "someEstimated": "部分食材营养为 AI 估算，可能不准。"
   }
 }

@@ -183,3 +183,17 @@ async def test_ingredient_api_exposes_nutrition_source(api_client):
     await db.flush()
     rows = (await client.get("/ingredients", params={"q": "nutrition source api"})).json()
     assert rows[0]["nutrition_source"] == "usda"
+
+
+@ASYNC
+async def test_recipe_api_exposes_ingredient_nutrition_source(api_client):
+    """菜谱详情的配料带营养来源, 前端打「USDA / AI 估算」标签。"""
+    from tests.factories import make_variant
+
+    client, db, user = api_client
+    ing = await make_ingredient(db, "recipe source api")
+    ing.nutrition_source = "ai_estimate"
+    await db.flush()
+    variant = await make_variant(db, (ing, 50))
+    body = (await client.get(f"/recipes/{variant.recipe_id}")).json()
+    assert body["variants"][0]["ingredients"][0]["ingredient_nutrition_source"] == "ai_estimate"
