@@ -34,6 +34,32 @@ export function fmtAmount(value, unit) {
     return unit ? `${s} ${unitLabel(unit)}` : s
 }
 
+// ── E3(I22): 库存页按「常用单位」显示 ──
+// brief = GET /inventory/reservations 的 ingredients[id]: unit(规范) + display_unit(最近一次入库用的单位)
+// + unit_options(换算)。存储 / 计算仍是规范单位, 这里只在显示那一刻换算。
+// 返回 { unit, amt(v), canonical(v) }: amt 按显示单位格式化; canonical 给「≈ 450 g」用,
+// 显示单位就是规范单位(或换算不了)时为 null —— 界面与 E3 之前完全一样。
+export function makeAmountFmt(brief) {
+    const canonicalUnit = brief?.unit || 'g'
+    const unit = brief?.display_unit || canonicalUnit
+    const opt = unit !== canonicalUnit
+        ? (brief?.unit_options || []).find((o) => o.unit === unit)
+        : null
+    const factor = opt ? Number(opt.amount_in_canonical) : 0
+    const inCanonical = (v) => fmtAmount(v, canonicalUnit)
+    if (!(factor > 0)) return { unit: canonicalUnit, amt: inCanonical, canonical: () => null }
+    return {
+        unit,
+        amt: (v) => {
+            const n = Number(v) || 0
+            const shown = Number((n / factor).toFixed(2))
+            // 量太小、换算后四舍五入成 0(3 g 米 = 0 斤)时, 这一个数退回规范单位, 免得显示「0 斤」
+            return shown === 0 && n > 0 ? inCanonical(n) : fmtAmount(shown, unit)
+        },
+        canonical: inCanonical,
+    }
+}
+
 // 'YYYY-MM-DD' → 本地日期(避免 UTC 解析差一天)
 export function parseDate(s) {
     return s ? new Date(s + 'T00:00:00') : null

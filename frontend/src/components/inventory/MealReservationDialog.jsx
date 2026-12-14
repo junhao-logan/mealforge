@@ -11,7 +11,7 @@ import {
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { daysUntil } from '@/lib/expiry'
-import { fefoCompare, fmtAmount, ZONE_LABEL_KEYS, zoneOf } from '@/lib/inventoryView'
+import { fefoCompare, makeAmountFmt, ZONE_LABEL_KEYS, zoneOf } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 import { localName } from '@/lib/localName'
 
@@ -45,8 +45,7 @@ function LineBlock({ entry, line, reservations, items, onSaved }) {
     const { t } = useTranslation()
     const { call } = useApi()
     const ing = reservations.ingredients[line.ingredient_id] || {}
-    const unit = ing.unit
-    const amt = (v) => fmtAmount(v, unit)
+    const amt = makeAmountFmt(ing).amt          // E3: 按常用单位显示
     const itemById = Object.fromEntries(items.map((it) => [it.id, it]))
 
     const [picking, setPicking] = useState(false)
