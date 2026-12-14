@@ -128,3 +128,56 @@ async def test_draft_language_round_trip(api_client, monkeypatch):
     ing = (await db.execute(
         select(Ingredient).where(Ingredient.name_normalized == "小白菜j"))).scalar_one()
     assert ing.name_i18n == {"en": "Bok choy j", "zh": "小白菜j"}
+
+
+# ---------- F1: 只复用按克计量的食材 ----------
+
+async def _unit_native(db, name, user, **kw):
+    """「块」本位食材: 营养按每 1 块记, 不知道一块多少克。"""
+    ing = await make_ingredient(db, name, visibility="private", created_by=user.id, **kw)
+    ing.nutrition_basis_unit, ing.nutrition_basis_amount, ing.default_unit = "块", 1, "块"
+    await db.flush()
+    return ing
+
+
+@ASYNC
+async def test_dedupe_skips_unit_native_hit(db):
+    """只命中「块」本位食材 → 不复用(否则 200 克变 200 块), 按克新建。"""
+    user = await make_user(db, clerk="u_f1_block")
+    block = await _unit_native(db, "豆腐k", user)
+    got = await _dedupe_or_create_ingredient(db, user, "豆腐k", {"calories": 76}, language="zh")
+    assert got.id != block.id
+    assert (got.nutrition_basis_unit, got.name) == ("g", "豆腐k")
+
+
+@ASYNC
+async def test_dedupe_skips_unit_native_translation_hit(db):
+    user = await make_user(db, clerk="u_f1_block_tr")
+    block = await _unit_native(db, "tofu block k", user, name_i18n={"zh": "豆腐块k"})
+    got = await _dedupe_or_create_ingredient(db, user, "豆腐块k", None, language="zh")
+    assert got.id != block.id and got.nutrition_basis_unit == "g"
+
+
+@ASYNC
+async def test_dedupe_prefers_gram_twin_over_unit_native(db):
+    """块和克同名并存(上一条建出的那种) → 复用按克的; 按克的照常复用、不重复建。"""
+    user = await make_user(db, clerk="u_f1_twin")
+    await _unit_native(db, "豆腐m", user)
+    gram = await make_ingredient(db, "豆腐m", visibility="private", created_by=user.id)
+    got = await _dedupe_or_create_ingredient(db, user, "豆腐m", None, language="zh")
+    assert got.id == gram.id
+
+
+@ASYNC
+async def test_build_recipe_new_name_on_unit_native_stores_grams(db):
+    """端到端: AI 新食材 200 克, 名字撞上「块」本位食材 → 配料存 200 g, 不是 200 块。"""
+    from app.ai.services import build_ai_recipe
+
+    user = await make_user(db, clerk="u_f1_e2e")
+    await _unit_native(db, "豆腐n", user)
+    recipe = await build_ai_recipe(db, user, {
+        "name": "麻婆豆腐", "instructions": "烧",
+        "ingredients": [{"new_name": "豆腐n", "amount": 200, "per100g": {"calories": 76}}],
+    }, language="zh")
+    ri = recipe.variants[0].ingredients[0]
+    assert (ri.input_unit, ri.input_amount) == ("g", 200)
