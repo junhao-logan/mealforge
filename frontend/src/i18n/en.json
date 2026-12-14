@@ -32,7 +32,8 @@
     "back": "Back",
     "save": "Save",
     "saving": "Saving…",
-    "cancel": "Cancel"
+    "cancel": "Cancel",
+    "edit": "Edit"
   },
   "meal": {
     "deleteCompletedTitle": "Delete a completed meal",
@@ -457,13 +458,16 @@
   "units": {
     "addUnit": "Add unit",
     "addTitle": "Add a unit",
+    "editTitle": "Change the size of {{unit}}",
     "unit": "Unit",
     "modeAmount": "Enter its size",
     "modeNutrition": "Enter its nutrition",
     "onePrefix": "1 {{unit}} =",
     "nutritionOf": "Nutrition of 1 {{unit}}",
     "nutritionHint": "Calories are required; the size is worked out from them.",
+    "editHint": "Past stock and recipes keep their amounts. Stock shown in {{unit}} will be recounted with the new size.",
     "save": "Add unit",
+    "saveEdit": "Save",
     "mine": "Units you added",
     "equation": "1 {{unit}} = {{amount}}",
     "approx": "≈ {{amount}}",

@@ -32,7 +32,8 @@
     "back": "返回",
     "save": "保存",
     "saving": "保存中…",
-    "cancel": "取消"
+    "cancel": "取消",
+    "edit": "编辑"
   },
   "meal": {
     "deleteCompletedTitle": "删除已完成的餐次",
@@ -457,13 +458,16 @@
   "units": {
     "addUnit": "添加单位",
     "addTitle": "添加单位",
+    "editTitle": "修改「{{unit}}」的大小",
     "unit": "单位",
     "modeAmount": "填换算量",
     "modeNutrition": "填营养",
     "onePrefix": "1 {{unit}} =",
     "nutritionOf": "1 {{unit}} 的营养",
     "nutritionHint": "热量必填，系统按热量算出这个单位有多大。",
+    "editHint": "已有库存和菜谱的量不变；按「{{unit}}」显示的库存会按新大小重新折算。",
     "save": "添加",
+    "saveEdit": "保存",
     "mine": "我加的单位",
     "equation": "1 {{unit}} = {{amount}}",
     "approx": "≈ {{amount}}",

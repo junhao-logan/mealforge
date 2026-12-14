@@ -304,3 +304,114 @@ async def test_builtin_units_visible_to_all_but_not_deletable(api_client):
         assert error_code(r) == "ingredient.unit_not_found"
     finally:
         app.dependency_overrides[get_current_user] = lambda: user
+
+
+# ── E4: 改自己加的单位的大小 ──
+
+async def test_update_own_unit_size_keeps_history(api_client):
+    """PATCH 改大小: 之后按新大小换算, 已入库的量和输入原文不变(D5 快照)。"""
+    client, db, user = api_client
+    rice = await _rice(db)
+    r = await _add_unit(client, rice.id, "碗", 150)
+    unit_id = _options(r.json())["碗"]["id"]
+    await _stock(client, rice.id, 1, "碗")
+
+    r = await client.patch(
+        f"/ingredients/{rice.id}/units/{unit_id}", json={"amount_in_canonical": 200})
+    assert r.status_code == 200, r.text
+    bowl = _options(r.json())["碗"]
+    assert Decimal(bowl["amount_in_canonical"]) == 200
+    assert bowl["id"] == unit_id and bowl["kind"] == "custom"
+
+    await _stock(client, rice.id, 1, "碗")
+    assert await _stock_qty(db, rice.id) == [Decimal("150.00"), Decimal("200.00")]
+    inputs = (await db.execute(
+        select(InventoryItem.input_amount, InventoryItem.input_unit)
+        .where(InventoryItem.ingredient_id == rice.id).order_by(InventoryItem.id)
+    )).all()
+    assert [(Decimal(a), u) for a, u in inputs] == [(1, "碗"), (1, "碗")]
+
+
+async def test_update_unit_switches_definition(api_client):
+    """填量 → 填营养: 按热量重新反推, 留存营养供下次预填; 再改回填量时清掉。"""
+    client, db, user = api_client
+    rice = await _rice(db)
+    r = await _add_unit(client, rice.id, "碗", 150)
+    unit_id = _options(r.json())["碗"]["id"]
+    url = f"/ingredients/{rice.id}/units/{unit_id}"
+
+    r = await client.patch(url, json={"nutrition": {"calories": 200, "carbs": 44}})
+    bowl = _options(r.json())["碗"]
+    assert bowl["defined_by"] == "nutrition"
+    assert round(Decimal(bowl["amount_in_canonical"]), 1) == Decimal("54.8")
+    assert bowl["entered_nutrition"] == {
+        "calories": 200.0, "protein": None, "carbs": 44.0, "fat": None}
+
+    r = await client.patch(url, json={"amount_in_canonical": 60})
+    bowl = _options(r.json())["碗"]
+    assert bowl["defined_by"] == "amount" and bowl["entered_nutrition"] is None
+
+
+async def test_update_unit_nutrition_mismatch_needs_confirmation(api_client):
+    """改大小也走同一套营养校验: 对不上 409, 带 accept_mismatch 才改; 409 时原值不动。"""
+    client, db, user = api_client
+    rice = await _rice(db)
+    r = await _add_unit(client, rice.id, "碗", 150)
+    unit_id = _options(r.json())["碗"]["id"]
+    url = f"/ingredients/{rice.id}/units/{unit_id}"
+    body = {"nutrition": {"calories": 200, "protein": 20}}
+
+    r = await client.patch(url, json=body)
+    assert r.status_code == 409
+    assert error_code(r) == "ingredient.unit_nutrition_mismatch"
+    r = await client.get("/ingredients", params={"name": "white rice"})
+    assert Decimal(_options(r.json()[0])["碗"]["amount_in_canonical"]) == 150
+
+    r = await client.patch(url, json={**body, "accept_mismatch": True})
+    assert r.status_code == 200
+    assert round(Decimal(_options(r.json())["碗"]["amount_in_canonical"]), 1) == Decimal("54.8")
+
+
+async def test_cannot_update_builtin_or_others_unit(api_client):
+    """内置单位、别人的单位、不存在的单位: 一律 404; 请求体也要二选一(422)。"""
+    client, db, user = api_client
+    rice = await _rice(db)
+    builtin = IngredientUnit(ingredient_id=rice.id, unit="碗", amount_in_canonical=Decimal("55"))
+    db.add(builtin)
+    await db.flush()
+    r = await client.patch(
+        f"/ingredients/{rice.id}/units/{builtin.id}", json={"amount_in_canonical": 60})
+    assert r.status_code == 404 and error_code(r) == "ingredient.unit_not_found"
+
+    r = await _add_unit(client, rice.id, "勺", 15)
+    mine_id = _options(r.json())["勺"]["id"]
+    r = await client.patch(f"/ingredients/{rice.id}/units/{mine_id}", json={})
+    assert r.status_code == 422
+    r = await client.patch(
+        f"/ingredients/{rice.id}/units/{mine_id}",
+        json={"amount_in_canonical": 1, "nutrition": {"calories": 10}})
+    assert r.status_code == 422
+
+    other = await _other_user(db, "other_unit_user3")
+    app.dependency_overrides[get_current_user] = lambda: other
+    try:
+        r = await client.patch(
+            f"/ingredients/{rice.id}/units/{mine_id}", json={"amount_in_canonical": 99})
+        assert r.status_code == 404
+    finally:
+        app.dependency_overrides[get_current_user] = lambda: user
+    r = await client.patch(
+        f"/ingredients/{rice.id}/units/999999", json={"amount_in_canonical": 99})
+    assert r.status_code == 404
+
+
+async def test_entered_nutrition_only_shown_to_owner(api_client):
+    """别人看内置单位时不带 entered_nutrition(只有本人的单位才带, 用于编辑预填)。"""
+    client, db, user = api_client
+    rice = await _rice(db)
+    db.add(IngredientUnit(
+        ingredient_id=rice.id, unit="碗", amount_in_canonical=Decimal("55"),
+        defined_by="nutrition", entered_nutrition={"calories": 200}))
+    await db.flush()
+    r = await client.get("/ingredients", params={"name": "white rice"})
+    assert _options(r.json()[0])["碗"]["entered_nutrition"] is None
