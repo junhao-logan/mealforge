@@ -6,6 +6,7 @@ from decimal import Decimal
 import pytest
 
 from app.inventory.models import InventoryTransaction
+from app.inventory.services import touch_last_used
 from app.users.models import User
 from tests.factories import make_ingredient
 
@@ -58,18 +59,23 @@ async def test_scope_mine_excludes_others_private(api_client):
     assert "others_secret" not in await _names(resp)
 
 
-# ── sort=recent = 最近使用(I20): 读库存流水的最后入库 / 餐次扣减时间 ──
+# ── sort=recent = 最近使用(I20): 最后入库 / 餐次扣减时间(I23 起读 ingredient_last_used) ──
 
 _T0 = datetime(2026, 6, 1, 12, tzinfo=UTC)
 
 
 async def _txn(db, user, ing, reason, minutes):
-    """直接写一条流水; occurred_at 显式给(同一事务里 now() 都一样, 排不出先后)。"""
+    """直接写一条流水 + 照写入路径的口径记最后使用时间(只有入库 / 餐次扣减算, I23);
+    时间显式给(同一事务里 now() 都一样, 排不出先后)。
+    走真实写入路径的见 test_ledger_retention.py。"""
+    at = _T0 + timedelta(minutes=minutes)
     db.add(InventoryTransaction(
         user_id=user.id, ingredient_id=ing.id, delta_grams=Decimal("100"),
-        reason=reason, occurred_at=_T0 + timedelta(minutes=minutes),
+        reason=reason, occurred_at=at,
     ))
     await db.flush()
+    if reason in ("purchase", "meal_consumption"):
+        await touch_last_used(db, user.id, [ing.id], at=at)
 
 
 async def _recent(client, name):

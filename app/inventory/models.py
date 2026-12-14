@@ -77,7 +77,7 @@ class InventoryItem(Base):
 
 
 class InventoryTransaction(Base):
-    """库存变动流水 —— append-only 审计日志(I2)。当前库存不靠它算; 保留 90 天。"""
+    """库存变动流水 —— append-only 审计日志(I2)。当前库存不靠它算; 保留 90 天(I23 清理任务)。"""
     __tablename__ = "inventory_transactions"
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
@@ -122,6 +122,34 @@ class InventoryTransaction(Base):
         # 支撑按时间清理旧流水(90天保留策略)
         Index("idx_inventory_transactions_occurred", "occurred_at"),
     )
+
+class IngredientLastUsed(Base):
+    """每个用户每个食材最后一次「使用」的时间(I23, 即 I20 当时暂缓的选项 C)。
+
+    「使用」= 入库(purchase) 或完成餐次扣减(meal_consumption), 与 I20 口径一致, 撤销不算。
+    写流水的同一事务里 upsert(取较大值), 选食材弹窗的「最近」排序读这里。
+    这样流水可以按保留期整段清理, 排序不受影响 —— 审计日志与派生读模型各管各的生命周期。
+    """
+    __tablename__ = "ingredient_last_used"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        PG_UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    ingredient_id: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey("ingredients.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+    __table_args__ = (
+        # 「最近」排序: WHERE user_id = ? ORDER BY last_used_at DESC
+        Index("idx_ingredient_last_used_user_time", "user_id", "last_used_at"),
+    )
+
 
 class EntryBatchPick(Base):
     """餐次手选批次(A4): 用户指定某餐的某食材用哪几批, 按 position 顺序取够。

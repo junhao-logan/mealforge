@@ -1,0 +1,108 @@
+{
+  "meta": {
+    "label": "I23 before (main)",
+    "measured_at": "2026-12-14T18:20:29+00:00",
+    "git_sha": "cc67a5b",
+    "ingredients": 100050,
+    "postgres": "16.15 (Ubuntu 16.15-0ubuntu0.24.04.1)",
+    "db_collation": "C.UTF-8",
+    "python": "3.12.3",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "cpus": 4,
+    "warmup": 20,
+    "runs": 200
+  },
+  "results": [
+    {
+      "scenario": "食材搜索 · 英文常见词 chicken",
+      "path": "/ingredients?name=chicken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 12.58,
+      "p95_ms": 13.82,
+      "p99_ms": 15.43,
+      "mean_ms": 12.68,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 中文常见词 鸡胸",
+      "path": "/ingredients?name=鸡胸&limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 17.75,
+      "p95_ms": 19.6,
+      "p99_ms": 21.45,
+      "mean_ms": 17.93,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 精确长词(少量命中)",
+      "path": "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 6.44,
+      "p95_ms": 6.93,
+      "p99_ms": 7.75,
+      "mean_ms": 6.51,
+      "items": 5
+    },
+    {
+      "scenario": "食材搜索 · 无结果 zzzz",
+      "path": "/ingredients?name=zzzz&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 4.81,
+      "p95_ms": 5.81,
+      "p99_ms": 6.96,
+      "mean_ms": 4.92,
+      "items": 0
+    },
+    {
+      "scenario": "食材浏览 · 按中文名排序",
+      "path": "/ingredients?limit=50&sort=name&lang=zh",
+      "runs": 200,
+      "p50_ms": 38.46,
+      "p95_ms": 40.48,
+      "p99_ms": 41.78,
+      "mean_ms": 38.58,
+      "items": 50
+    },
+    {
+      "scenario": "食材浏览 · 最近使用(打开弹窗)",
+      "path": "/ingredients?limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 6.68,
+      "p95_ms": 7.37,
+      "p99_ms": 7.85,
+      "mean_ms": 6.62,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 词中间 breast",
+      "path": "/ingredients?name=breast&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 9.52,
+      "p95_ms": 10.44,
+      "p99_ms": 11.51,
+      "mean_ms": 9.67,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 单个汉字 蛋",
+      "path": "/ingredients?name=蛋&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 26.72,
+      "p95_ms": 28.67,
+      "p99_ms": 29.91,
+      "mean_ms": 26.83,
+      "items": 50
+    },
+    {
+      "scenario": "食材搜索 · 拼写容错 chiken",
+      "path": "/ingredients?name=chiken&limit=50&sort=recent",
+      "runs": 200,
+      "p50_ms": 60.41,
+      "p95_ms": 64.63,
+      "p99_ms": 68.51,
+      "mean_ms": 60.88,
+      "items": 50
+    }
+  ],
+  "explain": {}
+}

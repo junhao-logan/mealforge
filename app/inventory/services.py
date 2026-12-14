@@ -1,15 +1,21 @@
 # app/inventory/services.py
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dates import today_in
 from app.ingredients.access import ensure_visible_ingredients, ingredient_briefs
-from app.inventory.models import EntryBatchPick, InventoryItem, InventoryTransaction
+from app.inventory.models import (
+    EntryBatchPick,
+    IngredientLastUsed,
+    InventoryItem,
+    InventoryTransaction,
+)
 from app.inventory.reservations import (
     compute_reservations,
     fefo_key,
@@ -21,6 +27,28 @@ from app.inventory.schemas import InventoryItemCreate, InventoryItemUpdate
 from app.meal_plans.models import MealPlanEntry
 from app.meal_plans.services import entry_demand, ingredients_by_variant  # I13 需求(单一真相源, F6)
 from app.recipes.services import resolve_quantity
+
+
+async def touch_last_used(
+    db: AsyncSession, user_id, ingredient_ids, *, at: datetime | None = None,
+) -> None:
+    """记下这些食材刚被「使用」过(I23): 与流水同事务 upsert, 时间取较大值。
+
+    at 缺省用 now()(= 事务开始时间), 与流水 occurred_at 的默认值同源, 两边一致。
+    GREATEST 防回退: 将来如果有补录(传入较早的 at)也不会把时间往回拨。
+    """
+    ids = sorted(set(ingredient_ids))       # 固定顺序, 并发时加锁顺序一致
+    if not ids:
+        return
+    stmt = pg_insert(IngredientLastUsed).values(
+        [{"user_id": user_id, "ingredient_id": i, "last_used_at": at or func.now()} for i in ids]
+    )
+    await db.execute(stmt.on_conflict_do_update(
+        index_elements=[IngredientLastUsed.user_id, IngredientLastUsed.ingredient_id],
+        set_={"last_used_at": func.greatest(
+            IngredientLastUsed.last_used_at, stmt.excluded.last_used_at
+        )},
+    ))
 
 
 async def create_inventory_item(
@@ -62,6 +90,7 @@ async def create_inventory_item(
     )
     db.add(txn)
     await db.flush()
+    await touch_last_used(db, user_id, [data.ingredient_id])   # 「最近使用」排序(I23)
 
     return item
 
@@ -155,6 +184,7 @@ async def deduct_for_entry(
     for b in locked:
         by_ingredient.setdefault(b.ingredient_id, []).append(b)
 
+    consumed: set[int] = set()                # 实际扣到的食材 → 「最近使用」(I23)
     for ingredient_id, needed in needs.items():
         batches = sorted(by_ingredient.get(ingredient_id, []), key=fefo_key)
         by_id = {b.id: b for b in batches}
@@ -172,6 +202,7 @@ async def deduct_for_entry(
                 continue
             b.quantity_grams -= take                  # 扣(ORM 追踪, flush 时 UPDATE)
             remaining -= take
+            consumed.add(ingredient_id)
             db.add(InventoryTransaction(
                 user_id=user_id,
                 ingredient_id=ingredient_id,
@@ -189,6 +220,7 @@ async def deduct_for_entry(
             })
 
     await db.flush()
+    await touch_last_used(db, user_id, consumed)   # 与 meal_consumption 流水口径一致
     return shortfalls
 
 

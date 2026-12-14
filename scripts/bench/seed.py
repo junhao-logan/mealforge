@@ -197,7 +197,8 @@ async def seed(n_ingredients: int) -> None:
             "needed_grams": Decimal(rng.randint(50, 500)),
         } for iid in rng.sample(pool, 30)])
 
-        # 库存流水(I20「最近使用」排序读它): 90 天保留期内一个重度用户的量,
+        # 库存流水(I20「最近使用」排序原来读它, I23 起读下面回填的汇总表)
+        # 量按 90 天保留期内一个重度用户估,
         # 2000 条入库 / 餐次扣减。放在最后生成, 前面数据的随机序列与旧基线一致
         await _bulk(s, InventoryTransaction, [{
             "user_id": user.id, "ingredient_id": rng.choice(pool),
@@ -205,6 +206,12 @@ async def seed(n_ingredients: int) -> None:
             "reason": rng.choice(["purchase", "meal_consumption"]),
             "occurred_at": now - timedelta(minutes=rng.randint(0, 90 * 24 * 60)),
         } for _ in range(2000)])
+        # I23 起「最近使用」读 ingredient_last_used; 与迁移回填同一条 SQL
+        await s.execute(text(
+            "INSERT INTO ingredient_last_used (user_id, ingredient_id, last_used_at) "
+            "SELECT user_id, ingredient_id, MAX(occurred_at) FROM inventory_transactions "
+            "WHERE reason IN ('purchase', 'meal_consumption') GROUP BY user_id, ingredient_id"
+        ))
         await s.commit()
 
     async with engine.connect() as conn:   # 更新统计信息, 让执行计划贴近长期运行的库

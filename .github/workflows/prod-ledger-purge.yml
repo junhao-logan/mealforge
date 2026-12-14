@@ -1,0 +1,37 @@
+name: Prod inventory ledger purge
+
+# 库存流水保留期清理(I2 / I23): 在 Fly 机器内跑 app/ops/purge_inventory_ledger.py,
+# 用机器自己的 DATABASE_URL, 不经过 GitHub。
+# · 手动触发: 默认 dry-run, 勾选 apply 才真删。
+# · 每周定时: 仓库变量 LEDGER_PURGE_APPLY = 'true' 时才真删, 否则也只是 dry-run(上线前的安全闸)。
+# 注意: 公开仓库连续 60 天没有提交, GitHub 会自动停用定时任务(会发邮件), 到时在 Actions 页重新启用。
+on:
+  schedule:
+    - cron: "0 9 * * 1"   # 每周一 09:00 UTC(美东凌晨 4/5 点)
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "真删(不勾 = dry-run, 只打印会删多少)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prod-ledger-purge
+  cancel-in-progress: false
+
+jobs:
+  purge:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Set up flyctl
+        # 与 fly-deploy.yml 同一版本(DEP14), 升级时几处一起改
+        uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # v1.6
+        with:
+          version: "0.5.33"
+      - name: Purge ledger
+        run: flyctl ssh console -a mealforge -C "python -m app.ops.purge_inventory_ledger ${{ (github.event_name == 'schedule' && vars.LEDGER_PURGE_APPLY == 'true' || inputs.apply) && '--apply' || '' }}"
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
