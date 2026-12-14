@@ -22,6 +22,7 @@
   },
   "common": {
     "requestFailed": "请求失败 ({{status}})",
+    "networkError": "无法连接服务器，请检查网络后重试。",
     "loading": "加载中…",
     "errorPrefix": "出错了: {{msg}}",
     "loadFailed": "加载失败",
@@ -383,6 +384,9 @@
       "not_found": "请求的页面或接口不存在。",
       "method_not_allowed": "此处不支持该操作。",
       "error": "请求失败（{{status}}）。"
+    },
+    "server": {
+      "internal_error": "服务器出错了，请稍后再试（错误编号 {{request_id}}）。"
     },
     "validation": {
       "date_range_inverted": "结束日期不能早于开始日期。",

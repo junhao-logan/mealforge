@@ -20,7 +20,7 @@
 - **A8 采购去重完成**：引入「在途量」，跨清单 / 重算 / 缺口页加入都不再重复采购。原始 8 条需求除 A7（缺描述）外全部完成。
 - **第 1 批（代码审查 + 工程清理）完成**：修 3 类安全 / 正确性问题、CI 补 lint / 迁移校验 / 前端门禁、前后端 lint 清零。
 - **第 2 批（i18n 收尾）完成**：后端错误全部改错误码、前端按界面语言翻译；内置食材中英双语（JSONB，可扩展任意语言），搜索 / 排序 / AI 都认译名。
-- **后端测试**：314 passed。
+- **后端测试**：316 passed。
 - **第 3 批（性能与简历数据）进行中**：① 测速脚本 + 基线 ✅（`docs/BENCHMARKS.md`）、② pg_trgm 搜索 ✅（包含匹配 + 拼写容错，最坏 p95 195 → 17 ms）、③ GC 尾延迟 ✅（`gc.freeze()`，p95 79 → 22 ms；原定的缓存失效第二版暂无触发点，只记设计，见技术债 #13）、④ 前端拆包 ✅（登录页 JS 605 → 439 kB，部署后回访重新下载 605 → 30 kB）—— **第 3 批完成**
 - **前端数据缓存完成**（D-F9）：React Query，回到看过的页面直接显示缓存、后台刷新，不再每次闪「加载中」；前端 lint 0 警告。
 - **生产稳健性小修完成**（BACKLOG F2 / F3 / F4）：线上只读诊断、默认计划唯一约束、生产开启 azp 校验且留空拒绝启动、迁移走 Neon 直连。
@@ -28,6 +28,7 @@
 - **构建依赖固定完成**（BACKLOG F7，DEP14）：Docker 的 uv 镜像钉 digest，第三方 action 钉 commit SHA，uv / flyctl 版本固定，Dependabot 每月自动开升级 PR。
 - **框架报错也带错误码**（BACKLOG F12，I18N-4）：没带 token 的 401、未知路由 404、方法不对的 405 也返回错误码并按界面语言翻译。
 - **中文按拼音排序**（BACKLOG F9，I18N-5）：中文界面「按名字」排序改为拼音序（ICU 排序规则）。
+- **服务器 500 前端可读**（BACKLOG F13，I18N-6）：后端未捕获异常返回带 CORS 头的错误码和错误编号，前端显示「服务器出错了（错误编号 xxxx）」；真断网时显示「无法连接服务器」。
 - **下一步**：待定（见 `BACKLOG.md`）。
 
 ---
@@ -250,6 +251,11 @@
 - **前提核实**：Neon 支持 ICU（2023-02 changelog）；云端 PG16 实测码位序「牛肉 < 米饭 < 豆腐 < 鸡蛋」→ ICU「豆腐 < 鸡蛋 < 米饭 < 牛肉」。
 - **验证**：本地迁移升级 → 回滚 → 再升级通过，`alembic check` 无漂移；测试 313 → 314（新测试在去掉 collation 时失败）。线上需在中文界面「添加库存 → 按名字」确认。
 - **简历素材**：「用数据库 ICU 排序规则实现中文拼音排序，而不是额外维护拼音列：零数据回填、无多音字问题，一条迁移 + 一行查询改动」。
+
+### 32. 服务器 500 前端可读（F13，见 DECISIONS I18N-6）
+- **实现**：`app/core/error_handlers.py` 新增纯 ASGI 中间件 `UnhandledErrorMiddleware`，挂在 CORS 内层：未捕获异常 → 日志记 `request_id` + 完整堆栈，返回 500 `server.internal_error`（params `request_id`），不回传异常原文；流式响应中途出错不改写。前端 `api.js` 在 `fetch` 失败时抛 `ApiError(status 0)` + `common.networkError`。错误码 36 → 37，en / zh 各 +2 条。
+- **验证**：真实 uvicorn 对比，修复前 500 是 `text/plain` 且无 CORS 头（浏览器只见「Failed to fetch」），修复后 JSON + `access-control-allow-origin`；测试 314 → 316。
+- **简历素材**：「定位到 Starlette 的 ServerErrorMiddleware 位于 CORS 之外导致 500 在浏览器中表现为网络错误；在 CORS 内层加 ASGI 兜底中间件，500 返回带 request_id 的可翻译错误码，用户可见编号与服务端日志一一对应」。
 
 ### 协作 / 环境踩坑
 - **交付方式**：完整文件打 zip。只改前端的从 `frontend/` 解压（`cp /mnt/c/Users/*/Downloads/xxx.zip ~/projects/mealforge/frontend/`）；前后端都改的从仓库根解压（`~/projects/mealforge/`）。

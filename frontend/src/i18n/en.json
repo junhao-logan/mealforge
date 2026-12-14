@@ -22,6 +22,7 @@
   },
   "common": {
     "requestFailed": "Request failed ({{status}})",
+    "networkError": "Can't reach the server. Please check your connection and try again.",
     "loading": "Loading…",
     "errorPrefix": "Error: {{msg}}",
     "loadFailed": "Failed to load",
@@ -383,6 +384,9 @@
       "not_found": "This page or endpoint doesn't exist.",
       "method_not_allowed": "This action isn't supported here.",
       "error": "Request failed ({{status}})."
+    },
+    "server": {
+      "internal_error": "Something went wrong on our side. Please try again later (error ID {{request_id}})."
     },
     "validation": {
       "date_range_inverted": "The end date can't be before the start date.",

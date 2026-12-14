@@ -1031,3 +1031,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ingredients/access.py`：新增 `SORT_COLLATIONS`；`localized_sort_key` 中文时加 `COLLATE zh_pinyin`
 - `app/ingredients/models.py`：`before_create` 同步建 collation（测试库 `create_all`）
 - `tests/ingredients/test_name_i18n.py`：+1（拼音序 + zh-CN 兜底 + 英文不受影响）；测试 313 → 314；决策 I18N-5；技术债 #22 ✅；BACKLOG F9 ✅
+
+## 2026-12-14 — F13：服务器 500 前端可读
+
+- `app/core/error_handlers.py`：新增纯 ASGI 中间件 `UnhandledErrorMiddleware`（CORS 内层），未捕获异常 → 500 `server.internal_error` + `request_id`，日志记完整堆栈；`install_error_handlers` 负责注册，`main.py` 注释注明须在 CORS 之前调用
+- `app/core/errors.py`：登记 `server.internal_error`（36 → 37 个码）
+- 前端 `en.json` / `zh.json`：`errors.server.internal_error`、`common.networkError`；`lib/api.js`：`fetch` 失败时抛可读的 `ApiError(status 0)`
+- `tests/test_error_codes.py`：+2（500 带 CORS 头 / request_id 对得上日志 / 不泄露原文；流式中途出错不改写）；测试 314 → 316；决策 I18N-6；BACKLOG F13 ✅

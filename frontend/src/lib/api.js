@@ -6,6 +6,7 @@
 // 2. 统一 base URL、JSON 头、错误处理
 // 3. 页面只调 api.get('/inventory') 这种, 不关心 token / 拼 header
 
+import i18n from '@/i18n'
 import { parseApiError } from '@/lib/apiErrors'
 
 const BASE_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -34,11 +35,20 @@ async function request(method, path, { token, body, params, withHeaders = false 
     if (token) headers['Authorization'] = `Bearer ${token}`
     if (TIME_ZONE) headers['X-Timezone'] = TIME_ZONE
 
-    const resp = await fetch(url, {
-        method,
-        headers,
-        body: body ? JSON.stringify(body) : undefined,
-    })
+    let resp
+    try {
+        resp = await fetch(url, {
+            method,
+            headers,
+            body: body ? JSON.stringify(body) : undefined,
+        })
+    } catch (err) {
+        // 主动取消照原样抛, 调用方按 AbortError 处理
+        if (err?.name === 'AbortError') throw err
+        // 断网 / 服务器连不上: 浏览器只给 TypeError(Chrome "Failed to fetch"、Safari "Load failed"),
+        // 换成当前语言的可读文案(F13)。status 0 = 没拿到任何 HTTP 响应。
+        throw new ApiError(i18n.t('common.networkError'), 0)
+    }
 
     // 204 无内容
     if (resp.status === 204) return withHeaders ? { data: null, headers: resp.headers } : null
