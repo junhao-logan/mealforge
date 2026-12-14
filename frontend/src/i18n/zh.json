@@ -452,5 +452,33 @@
     "ai": "AI 估算",
     "aiHint": "营养由 AI 估算，可能不准",
     "someEstimated": "部分食材营养为 AI 估算，可能不准。"
+  },
+  "units": {
+    "addUnit": "添加单位",
+    "addTitle": "添加单位",
+    "unit": "单位",
+    "modeAmount": "填换算量",
+    "modeNutrition": "填营养",
+    "onePrefix": "1 {{unit}} =",
+    "nutritionOf": "1 {{unit}} 的营养",
+    "nutritionHint": "热量必填，系统按热量算出这个单位有多大。",
+    "save": "添加",
+    "mine": "我加的单位",
+    "equation": "1 {{unit}} = {{amount}}",
+    "approx": "≈ {{amount}}",
+    "errAmount": "请填大于 0 的换算量",
+    "errCalories": "请填热量",
+    "mismatchTitle": "填的营养和这个食物对不上",
+    "mismatchBody": "按热量算，1 {{unit}} ≈ {{amount}}。但有些营养素和这个比例对不上：",
+    "mismatchLine": "{{field}}：你填了 {{entered}} g，按比例应约 {{expected}} g",
+    "mismatchHint": "可能是另一种食物（熟的和生的、不同品牌……）。可以建成新食物，也可以只按热量保存。",
+    "createFood": "建成新食物",
+    "saveAnyway": "仍然保存",
+    "backToEdit": "返回修改",
+    "field": {
+      "protein": "蛋白质",
+      "carbs": "碳水",
+      "fat": "脂肪"
+    }
   }
 }

@@ -1059,3 +1059,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/core/errors.py`：+5 个码（`unit_exists` / `unit_limit` / `unit_not_found` / `unit_needs_amount` / `unit_nutrition_mismatch`），en / zh 翻译同步
 - 新增 `tests/ingredients/test_multi_unit.py`（14）；`test_unit_native.py` 1 条断言按新单位列表更新；测试 324 → 338
 - 决策：DECISIONS 修订 8（D-E1）；ERD 新增 3a 节
+
+## 2026-12-14 — E1 第 2 步：食材多单位（前端）
+
+- 新增 `components/ingredients/UnitPicker.jsx`：`UnitSelect`（下拉，食材自己的单位带大小）、`UnitHint`（「≈ 300 g」）、`AddUnitButton`（原地展开的添加面板：填换算量 / 填营养；删除我加的单位；营养对不上时可建成新食物 / 仍然保存 / 返回修改）
+- `lib/units.js`：新增 `unitsOf`、`canonicalOf`、`optionOf`、`canonicalAmount`
+- `AddInventoryDialog`、`CreateRecipeDialog` 改用上面的组件；加 / 删单位后用后端返回的新食材，加成功直接选中新单位
+- `CreateIngredientForm`：新增可选 `initial`（预填单位 + 营养，给「建成新食物」用）
+- en / zh 新增 `units.*` 24 个 key
+- 前端 lint 0 问题，build 通过；后端测试不变（338）

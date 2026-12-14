@@ -6,6 +6,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreateIngredientForm } from '@/components/ingredients/CreateIngredientForm'
+import { AddUnitButton, UnitHint, UnitSelect } from '@/components/ingredients/UnitPicker'
 import {
     Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
@@ -13,8 +14,8 @@ import { useApi } from '@/hooks/useApi'
 import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
-import { unitLabel } from '@/lib/units'
 import { localName } from '@/lib/localName'
+import { unitsOf } from '@/lib/units'
 
 let rowSeq = 0   // 配料行 id 生成器(只在前端用)
 
@@ -29,7 +30,7 @@ export function CreateRecipeDialog({ onCreated }) {
     const [cuisine, setCuisine] = useState('')
     const [servings, setServings] = useState('')
     const [instructions, setInstructions] = useState('')
-    // 配料行: { ingredient|null, amount, unit, creating, pendingName }
+    // 配料行: { ingredient|null, amount, unit, creating, pendingName, prefill }
     const [rows, setRows] = useState([])
 
     function reset() {
@@ -39,15 +40,30 @@ export function CreateRecipeDialog({ onCreated }) {
 
     function addRow() {
         // 每行一个稳定 id 作 key: 用下标当 key 时删掉中间一行, 后面行的搜索 / 新建状态会错位到上一行
-        setRows((rs) => [...rs, { id: ++rowSeq, ingredient: null, amount: '', unit: 'g', creating: false, pendingName: '' }])
+        setRows((rs) => [...rs, { id: ++rowSeq, ingredient: null, amount: '', unit: 'g', creating: false, pendingName: '', prefill: null }])
     }
     function removeRow(i) {
         setRows((rs) => rs.filter((_, idx) => idx !== i))
     }
     function setRowIngredient(i, ing) {
-        const units = ing.allowed_units && ing.allowed_units.length > 0 ? ing.allowed_units : ['g']
         setRows((rs) => rs.map((r, idx) => idx === i
-            ? { ...r, ingredient: ing, unit: units[0], creating: false }
+            ? { ...r, ingredient: ing, unit: unitsOf(ing)[0], creating: false, prefill: null }
+            : r))
+    }
+    // 加 / 删单位后换成后端返回的新食材(E1); 加成功直接选中新单位, 删掉的是当前单位就退回第一项
+    function updateRowIngredient(i, ing, newUnit) {
+        setRows((rs) => rs.map((r, idx) => {
+            if (idx !== i) return r
+            const units = unitsOf(ing)
+            const unit = newUnit && units.includes(newUnit) ? newUnit
+                : units.includes(r.unit) ? r.unit : units[0]
+            return { ...r, ingredient: ing, unit }
+        }))
+    }
+    // 营养对不上 →「建成新食物」: 这一行切到创建表单, 带上单位和营养
+    function createFoodForRow(i, prefill) {
+        setRows((rs) => rs.map((r, idx) => idx === i
+            ? { ...r, ingredient: null, creating: true, pendingName: '', prefill }
             : r))
     }
     function setRowField(i, field, val) {
@@ -155,6 +171,8 @@ export function CreateRecipeDialog({ onCreated }) {
                                     key={row.id}
                                     row={row}
                                     onPick={(ing) => setRowIngredient(i, ing)}
+                                    onIngredientChange={(ing, u) => updateRowIngredient(i, ing, u)}
+                                    onCreateFood={(p) => createFoodForRow(i, p)}
                                     onField={(f, v) => setRowField(i, f, v)}
                                     onRemove={() => removeRow(i)}
                                 />
@@ -189,7 +207,7 @@ export function CreateRecipeDialog({ onCreated }) {
 }
 
 // 一条配料: 未选 → 搜索 / 创建食物; 已选 → 名字 + 数量 + 单位 + 删除
-function IngredientRow({ row, onPick, onField, onRemove }) {
+function IngredientRow({ row, onPick, onIngredientChange, onCreateFood, onField, onRemove }) {
     const { t } = useTranslation()
     // 创建食物模式
     if (row.creating) {
@@ -197,6 +215,7 @@ function IngredientRow({ row, onPick, onField, onRemove }) {
             <div className="rounded-md border border-slate-200 p-3">
                 <CreateIngredientForm
                     initialName={row.pendingName}
+                    initial={row.prefill}
                     onCreated={(ing) => onPick(ing)}
                     onCancel={() => onField('creating', false)}
                 />
@@ -220,36 +239,34 @@ function IngredientRow({ row, onPick, onField, onRemove }) {
             </div>
         )
     }
-    // 已选: 单位来自 allowed_units
-    const units = row.ingredient.allowed_units && row.ingredient.allowed_units.length > 0
-        ? row.ingredient.allowed_units
-        : ['g']
+    // 已选: 单位来自 allowed_units(含自定义单位, E1)
     return (
-        <div className="flex items-center gap-2 rounded-md border border-slate-200 px-3 py-2">
-            <span className="flex-1 truncate text-sm text-slate-800">{localName(row.ingredient.name, row.ingredient.name_i18n)}</span>
-            <input
-                type="number"
-                className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
-                placeholder={t('recipes.amount')}
-                value={row.amount}
-                onChange={(e) => onField('amount', e.target.value)}
-            />
-            {units.length > 1 ? (
-                <select
-                    className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+        <div className="rounded-md border border-slate-200 px-3 py-2">
+            <div className="flex items-center gap-2">
+                <span className="flex-1 truncate text-sm text-slate-800">{localName(row.ingredient.name, row.ingredient.name_i18n)}</span>
+                <input
+                    type="number"
+                    className="w-20 rounded-md border border-slate-300 px-2 py-1 text-sm"
+                    placeholder={t('recipes.amount')}
+                    value={row.amount}
+                    onChange={(e) => onField('amount', e.target.value)}
+                />
+                <UnitSelect
+                    ingredient={row.ingredient}
                     value={row.unit}
-                    onChange={(e) => onField('unit', e.target.value)}
-                >
-                    {units.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
-                </select>
-            ) : (
-                <span className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-500">
-                    {unitLabel(units[0])}
-                </span>
-            )}
-            <button type="button" onClick={onRemove} className="text-slate-400 hover:text-red-500">
-                <Trash2 className="h-4 w-4" />
-            </button>
+                    onChange={(u) => onField('unit', u)}
+                    className="py-1"
+                />
+                <button type="button" onClick={onRemove} className="text-slate-400 hover:text-red-500">
+                    <Trash2 className="h-4 w-4" />
+                </button>
+            </div>
+            <UnitHint ingredient={row.ingredient} amount={row.amount} unit={row.unit} />
+            <AddUnitButton
+                ingredient={row.ingredient}
+                onIngredientChange={onIngredientChange}
+                onCreateFood={onCreateFood}
+            />
         </div>
     )
 }

@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { CreateIngredientForm } from '@/components/ingredients/CreateIngredientForm'
+import { AddUnitButton, UnitHint, UnitSelect } from '@/components/ingredients/UnitPicker'
 import {
     Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger,
 } from '@/components/ui/dialog'
@@ -16,7 +17,7 @@ import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
 import { ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
-import { unitLabel } from '@/lib/units'
+import { unitLabel, unitsOf } from '@/lib/units'
 import { localName } from '@/lib/localName'
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 
@@ -35,10 +36,11 @@ export function AddInventoryDialog({ onAdded }) {
     const [step, setStep] = useState('select')     // 'select' | 'create' | 'detail'
     const [chosen, setChosen] = useState(null)
     const [pendingName, setPendingName] = useState('')
+    const [prefill, setPrefill] = useState(null)   // 「建成新食物」带过去的单位 + 营养(E1)
 
     function close() {
         setOpen(false)
-        setTimeout(() => { setStep('select'); setChosen(null); setPendingName('') }, 200)
+        setTimeout(() => { setStep('select'); setChosen(null); setPendingName(''); setPrefill(null) }, 200)
     }
 
     const title = step === 'select' ? t('inventory.selectFood')
@@ -58,12 +60,13 @@ export function AddInventoryDialog({ onAdded }) {
                 {step === 'select' && (
                     <SelectIngredientView
                         onPick={(ing) => { setChosen(ing); setStep('detail') }}
-                        onCreateNew={(name) => { setPendingName(name); setStep('create') }}
+                        onCreateNew={(name) => { setPendingName(name); setPrefill(null); setStep('create') }}
                     />
                 )}
                 {step === 'create' && (
                     <CreateIngredientForm
                         initialName={pendingName}
+                        initial={prefill}
                         onCreated={(ing) => { setChosen(ing); setStep('detail') }}
                         onCancel={() => setStep('select')}
                     />
@@ -73,6 +76,7 @@ export function AddInventoryDialog({ onAdded }) {
                         ingredient={chosen}
                         onBack={() => setStep('select')}
                         onDone={() => { close(); onAdded?.() }}
+                        onCreateFood={(p) => { setPendingName(''); setPrefill(p); setStep('create') }}
                     />
                 )}
             </DialogContent>
@@ -210,14 +214,20 @@ function SortBtn({ active, onClick, children }) {
 }
 
 // ── 视图3: 填详情 ──
-function FillDetailView({ ingredient, onBack, onDone }) {
+function FillDetailView({ ingredient: initialIngredient, onBack, onDone, onCreateFood }) {
     const { t } = useTranslation()
     const { call } = useApi()
-    const units = (ingredient.allowed_units && ingredient.allowed_units.length > 0)
-        ? ingredient.allowed_units
-        : ['g']
+    // 加 / 删单位后用后端返回的新食材(E1)
+    const [ingredient, setIngredient] = useState(initialIngredient)
     const [amount, setAmount] = useState('')
-    const [unit, setUnit] = useState(units[0])
+    const [unit, setUnit] = useState(unitsOf(initialIngredient)[0])
+
+    function changeIngredient(updated, newUnit) {
+        setIngredient(updated)
+        const units = unitsOf(updated)
+        if (newUnit && units.includes(newUnit)) setUnit(newUnit)
+        else if (!units.includes(unit)) setUnit(units[0])   // 删掉的正是当前单位
+    }
     const [expiresAt, setExpiresAt] = useState('')
     const [location, setLocation] = useState('fridge')
     const [submitting, setSubmitting] = useState(false)
@@ -264,22 +274,14 @@ function FillDetailView({ ingredient, onBack, onDone }) {
                         value={amount}
                         onChange={(e) => setAmount(e.target.value)}
                     />
-                    {units.length > 1 ? (
-                        <select
-                            className="rounded-md border border-slate-300 px-2 py-2 text-sm"
-                            value={unit}
-                            onChange={(e) => setUnit(e.target.value)}
-                        >
-                            {units.map((u) => (
-                                <option key={u} value={u}>{unitLabel(u)}</option>
-                            ))}
-                        </select>
-                    ) : (
-                        <span className="whitespace-nowrap rounded-md border border-slate-200 bg-slate-50 px-3 py-2 text-sm text-slate-500">
-                            {unitLabel(units[0])}
-                        </span>
-                    )}
+                    <UnitSelect ingredient={ingredient} value={unit} onChange={setUnit} className="py-2" />
                 </div>
+                <UnitHint ingredient={ingredient} amount={amount} unit={unit} />
+                <AddUnitButton
+                    ingredient={ingredient}
+                    onIngredientChange={changeIngredient}
+                    onCreateFood={onCreateFood}
+                />
             </div>
 
             <div>
