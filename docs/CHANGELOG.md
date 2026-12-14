@@ -1145,3 +1145,4 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测速：seed 同步回填新表；BENCHMARKS 第 5 节，打开弹窗 p50 6.7 → 5.0 ms
 - 测试 +14（`tests/inventory/test_ledger_retention.py`），`test_list_sort_scope.py` 的造数据辅助函数同时写最后使用时间；382 → 396
 - 决策：DECISIONS I23（I20、I2 追加修订说明）
+- **线上清理（2026-12-14）**：部署时迁移回填了 `ingredient_last_used`。dry-run（Actions run 49360327857）显示流水共 17 条，可删 13 条（`meal_consumption` 8、`purchase` 5，都是 9 月 14 到 15 日的），整组暂留 0 条；Logan 确认后 apply（run 49377194596）删除 13 条，再跑 dry-run 剩 4 条、可删 0 条。每周定时真删需要仓库变量 `LEDGER_PURGE_APPLY=true`（由 Logan 在 GitHub 设置里添加）
