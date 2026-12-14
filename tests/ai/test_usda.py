@@ -6,7 +6,6 @@ from sqlalchemy import select
 import app.ai.usda as usda
 from app.ai.services import build_ai_recipe, usda_query
 from app.core.config import get_settings
-from app.core.redis import redis_client
 from app.ingredients.models import Ingredient
 from tests.factories import make_ingredient, make_user
 
@@ -25,6 +24,22 @@ def _payload(fdc_id=1001, kcal=13.0, energy_id=1008, protein=1.5):
     }]}
 
 
+@pytest.fixture(autouse=True)
+def fake_cache(monkeypatch):
+    """内存版缓存: CI 没有 Redis。
+    真 Redis 不可用时 cache.py 降级成「永远未命中」, 测不出缓存逻辑。"""
+    store = {}
+
+    async def get(_redis, key):
+        return store.get(key)
+
+    async def set_(_redis, key, value, ttl=0):
+        store[key] = value
+    monkeypatch.setattr(usda, "cache_get", get)
+    monkeypatch.setattr(usda, "cache_set", set_)
+    return store
+
+
 @pytest.fixture
 def fake_usda(monkeypatch):
     """开启功能 + 替换真 API 调用; calls 记录每次真实查询的词, responses 按词给响应。"""
@@ -38,10 +53,6 @@ def fake_usda(monkeypatch):
         return state["responses"].get(query, {"foods": []})
     monkeypatch.setattr(usda, "_search", fake_search)
     return state
-
-
-async def _clear(*queries):
-    await redis_client.delete(*(usda.CACHE_PREFIX + q for q in queries))
 
 
 # ---------- 解析 / 查询词 ----------
@@ -77,7 +88,6 @@ async def test_lookup_disabled_without_key(monkeypatch):
 
 @ASYNC
 async def test_lookup_caches_hits_and_misses(fake_usda):
-    await _clear("bok choy u", "nothing u")
     fake_usda["responses"]["bok choy u"] = _payload()
     a = await usda.lookup("Bok  Choy U")
     b = await usda.lookup("bok choy u")
@@ -90,7 +100,6 @@ async def test_lookup_caches_hits_and_misses(fake_usda):
 @ASYNC
 async def test_lookup_error_falls_back_and_is_not_cached(fake_usda):
     import httpx
-    await _clear("flaky u")
     fake_usda["error"] = httpx.ConnectTimeout("timeout")
     assert await usda.lookup("flaky u") is None
     fake_usda["error"] = None
@@ -106,7 +115,6 @@ def _recipe(*lines):
 
 @ASYNC
 async def test_new_ingredient_uses_usda_nutrition(db, fake_usda):
-    await _clear("bok choy v")
     fake_usda["responses"]["bok choy v"] = _payload(fdc_id=2001, kcal=13)
     user = await make_user(db, clerk="u_usda_new")
     await build_ai_recipe(db, user, _recipe({
@@ -123,7 +131,6 @@ async def test_new_ingredient_uses_usda_nutrition(db, fake_usda):
 @ASYNC
 async def test_usda_match_reuses_seed_across_names(db, fake_usda):
     """名字对不上任何食材, 但 USDA 查到的记录正是内置种子 → 复用种子, 不新建。"""
-    await _clear("pak choi w")
     seed = await make_ingredient(db, "cabbage, chinese w")
     seed.usda_fdc_id = "3001"
     await db.flush()
@@ -136,7 +143,6 @@ async def test_usda_match_reuses_seed_across_names(db, fake_usda):
 
 @ASYNC
 async def test_same_usda_record_reuses_own_earlier_ingredient(db, fake_usda):
-    await _clear("bok choy x", "pak choi x")
     fake_usda["responses"]["bok choy x"] = _payload(fdc_id=4001)
     fake_usda["responses"]["pak choi x"] = _payload(fdc_id=4001)
     user = await make_user(db, clerk="u_usda_own")
@@ -148,7 +154,6 @@ async def test_same_usda_record_reuses_own_earlier_ingredient(db, fake_usda):
 
 @ASYNC
 async def test_no_usda_result_keeps_ai_estimate(db, fake_usda):
-    await _clear("dragon fruit jam y")
     user = await make_user(db, clerk="u_usda_miss")
     await build_ai_recipe(db, user, _recipe(
         {"new_name": "Dragon fruit jam y", "amount": 30, "per100g": {"calories": 250}}))
