@@ -1046,3 +1046,16 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 前端 `lib/inventoryView.js`：新增 `zoneOptions`、`PICKER_ZONE_KEYS`；`AddInventoryDialog` / `EditInventoryDialog` / `CheckoutDialog` / `InventoryPage` 改用
 - 前端新增 `hooks/useEntryCompletion.js`；`DashboardPage` / `MealPlansPage` 改用
 - 新增 `tests/meal_plans/test_entry_demand.py`（6）、`tests/recipes/test_build_variant.py`（2）；测试 316 → 324；决策见修订 2026-12-14 第 7 条；BACKLOG F6 ✅
+
+## 2026-12-14 — E1 第 1 步：食材多单位（后端 + 迁移）
+
+- 迁移 `c9d3e5f7a1b2`：新表 `ingredient_units`（食材 + 单位 + 换算量 + 定义方式 + 用户原样填的营养 + 归属人），两个部分唯一索引；只建表，不动已有数据
+- 新增 `app/ingredients/units.py`：单位列表（展示单位 → 规范单位 → 固定换算 kg / 斤 / 两、L / 汤匙 / 茶匙 → 内置 → 本人自定义）、换算、按营养反推（热量反推 + 三大营养素双阈值核对）
+- `app/ingredients/models.py`：新模型 `IngredientUnit`；`Ingredient.unit_options`，`allowed_units` 由它派生
+- `app/recipes/services.py`：`resolve_quantity` 改成查单位列表
+- `app/ingredients/access.py`：`ensure_visible_ingredients` 顺带挂上「内置 + 本人」的单位（库存 / 菜谱 / 采购写入口都走它）
+- `app/ingredients/router.py`：列表带单位；新接口 `POST /ingredients/{id}/units`、`DELETE /ingredients/{id}/units/{unit_id}`；建 ml 食材时展示单位不再默认成 `g`
+- `app/ingredients/schemas.py`：`IngredientRead.unit_options`、`IngredientUnitCreate`（换算量 / 营养二选一）
+- `app/core/errors.py`：+5 个码（`unit_exists` / `unit_limit` / `unit_not_found` / `unit_needs_amount` / `unit_nutrition_mismatch`），en / zh 翻译同步
+- 新增 `tests/ingredients/test_multi_unit.py`（14）；`test_unit_native.py` 1 条断言按新单位列表更新；测试 324 → 338
+- 决策：DECISIONS 修订 8（D-E1）；ERD 新增 3a 节

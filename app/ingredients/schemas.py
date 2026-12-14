@@ -1,6 +1,52 @@
 from decimal import Decimal
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+class IngredientUnitRead(BaseModel):
+    """一个可选单位(E1, D-E1)。amount_in_canonical = 1 个该单位等于多少规范单位量。
+    kind: primary(食材自带展示单位)/ canonical(规范单位)/ fixed(斤、两等固定换算)/
+          builtin(跟着食材走的自定义单位)/ custom(当前用户自己加的, 可删)。"""
+    id: int | None = None
+    unit: str
+    amount_in_canonical: Decimal
+    kind: Literal["primary", "canonical", "fixed", "builtin", "custom"]
+    defined_by: str | None = None
+    deletable: bool = False
+
+
+class UnitNutrition(BaseModel):
+    """用户按「1 个该单位」填的营养(defined_by='nutrition')。热量必填 —— 靠它反推换算量。"""
+    calories: Decimal = Field(gt=0, le=100000)
+    protein: Decimal | None = Field(default=None, ge=0, le=100000)
+    carbs: Decimal | None = Field(default=None, ge=0, le=100000)
+    fat: Decimal | None = Field(default=None, ge=0, le=100000)
+
+
+class IngredientUnitCreate(BaseModel):
+    """给食材加一个私人单位(E1): 二选一 ——
+    · amount_in_canonical: 直接填「1 碗 = 150 g」里的 150(规范单位量);
+    · nutrition: 填「1 碗」的营养, 按热量反推换算量; 三大营养素对不上时 409,
+      确认后带 accept_mismatch=true 再提交。"""
+    unit: str = Field(min_length=1, max_length=20)
+    amount_in_canonical: Decimal | None = Field(default=None, gt=0, le=Decimal("999999"))
+    nutrition: UnitNutrition | None = None
+    accept_mismatch: bool = False
+
+    @field_validator("unit")
+    @classmethod
+    def _strip(cls, v: str) -> str:
+        v = v.strip()
+        if not v:
+            raise ValueError("unit must not be blank")
+        return v
+
+    @model_validator(mode="after")
+    def _exactly_one(self):
+        if (self.amount_in_canonical is None) == (self.nutrition is None):
+            raise ValueError("give exactly one of amount_in_canonical or nutrition")
+        return self
 
 
 class IngredientRead(BaseModel):
@@ -29,6 +75,8 @@ class IngredientRead(BaseModel):
     nutrition_basis_unit: str
     # 该食材在库存/菜谱里可选的单位(后端算好, 前端直接用): 质量食材含克, 单位本位只有自己
     allowed_units: list[str]
+    # 全部可选单位 + 换算(E1): 前端用来显示「2 碗 ≈ 110 g」、删自己加的单位
+    unit_options: list[IngredientUnitRead] = Field(default_factory=list)
     # 营养来源(E2 / D-AI11): 'usda' / 'ai_estimate' / None(用户手填或未知), 前端以后可据此打标签
     nutrition_source: str | None = None
 

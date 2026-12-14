@@ -395,7 +395,12 @@
     "ingredient": {
       "not_found": "Food not found (#{{id}}).",
       "unit_not_allowed": "{{name}} can only be measured in {{allowed}}, not {{unit}}.",
-      "quantity_too_large": "The amount of {{name}} is too large."
+      "quantity_too_large": "The amount of {{name}} is too large.",
+      "unit_exists": "{{name}} already has the unit {{unit}}.",
+      "unit_limit": "You can add at most {{max}} units to one food.",
+      "unit_not_found": "That unit no longer exists.",
+      "unit_needs_amount": "The calories of {{name}} are unknown, so the unit size can't be worked out from nutrition. Enter the amount instead.",
+      "unit_nutrition_mismatch": "The nutrition you entered doesn't match {{name}}. It may be a different food."
     },
     "recipe": {
       "not_found": "Recipe not found (#{{id}})."

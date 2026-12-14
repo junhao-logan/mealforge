@@ -38,6 +38,8 @@ erDiagram
     INGREDIENTS ||--o{ INVENTORY_ITEMS : "instance of"
     INGREDIENTS ||--o{ INVENTORY_TRANSACTIONS : "tracked as"
     INGREDIENTS ||--o{ SHOPPING_LIST_ITEMS : "listed as"
+    INGREDIENTS ||--o{ INGREDIENT_UNITS : "measured in"
+    USERS ||--o{ INGREDIENT_UNITS : "defines (private)"
 
     RECIPES ||--|{ RECIPE_VARIANTS : "has versions"
     RECIPES }o--|| AI_GENERATION_LOGS : "may originate from"
@@ -151,7 +153,7 @@ CREATE TABLE ingredients (
     
     -- UI 展示单位元数据(改良方案A的核心)
     default_unit       VARCHAR(20) NOT NULL DEFAULT 'g',  -- 'g' / 'ml' / '个' / '勺' / '杯'
-    grams_per_unit     NUMERIC(7, 2) NOT NULL DEFAULT 1.0, -- 1 个该单位 = ? 克;多单位等 Phase 2 unit_options 表
+    grams_per_unit     NUMERIC(7, 2) NOT NULL DEFAULT 1.0, -- 1 个该单位 = ? 克;更多单位见 3a ingredient_units(E1)
     
     -- 保质期与来源
     shelf_life_days    INT,                            -- 标准保质期(天),用户库存条目可覆盖
@@ -186,6 +188,39 @@ CREATE UNIQUE INDEX idx_ingredients_usda_fdc_id ON ingredients(usda_fdc_id) WHER
 - `usda_fdc_id` 作幂等 seed 的 upsert key(`ON CONFLICT ... DO UPDATE`);partial unique index 允许多个用户自定义食材并存(均为 NULL)
 - `nutrition_source` / `nutrition_ref_fdc_id`(2026-12-14,迁移 `b8e1f4c2a7d3`):记录营养数字从哪来,与 `source`(谁建的)正交。AI 新建食材查到 USDA 时为 `'usda'` + FDC 编号,否则 `'ai_estimate'`
 - 用户在 UI 输入"2 个鸡蛋"→ 后端换算存入 quantity_grams + 同时保留 input_amount/input_unit(D5=B)
+
+---
+
+### 3a. `ingredient_units`（E1，迁移 `c9d3e5f7a1b2`）
+
+食材的额外单位：每行是一个「1 个该单位 = 多少规范单位量」的换算系数，**不存第二套营养**（DECISIONS 修订 8 / D-E1）。
+
+```sql
+CREATE TABLE ingredient_units (
+    id                  BIGSERIAL PRIMARY KEY,
+    ingredient_id       BIGINT NOT NULL REFERENCES ingredients(id) ON DELETE CASCADE,
+    unit                VARCHAR(20) NOT NULL,                -- '碗' / '勺' / 'g' ...(值与前端 lib/units.js 一致)
+    amount_in_canonical NUMERIC(14, 6) NOT NULL CHECK (amount_in_canonical > 0),
+                                                             -- 1 碗 = 150(g);「块」食材加 g 时 1 g = 0.02(块)
+    defined_by          VARCHAR(20) NOT NULL DEFAULT 'amount'
+                        CHECK (defined_by IN ('amount', 'nutrition')),  -- 直接填换算量 / 填这一单位的营养反推
+    entered_nutrition   JSONB,                               -- defined_by='nutrition' 时用户原样填的营养
+    created_by_user_id  UUID REFERENCES users(id) ON DELETE CASCADE,  -- NULL = 跟着食材走的内置单位
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX uq_ingredient_units_builtin ON ingredient_units(ingredient_id, unit)
+    WHERE created_by_user_id IS NULL;
+CREATE UNIQUE INDEX uq_ingredient_units_user ON ingredient_units(ingredient_id, created_by_user_id, unit)
+    WHERE created_by_user_id IS NOT NULL;
+```
+
+**关键设计**：
+
+- 一个食材对某个用户可选的单位 = 展示单位（`default_unit` + `grams_per_unit`，不搬进这张表，种子照旧更新）+ 规范单位 + 固定换算（代码常量：g → kg / 斤 / 两，ml → L / 汤匙 / 茶匙）+ 本表里内置的和本人的行
+- 私人单位可以挂在内置（global）食材上，只有本人可见 —— 这是用表而不是 `ingredients` 上 JSONB 列的原因
+- 库存 / 配方 / 采购存的都是规范单位量，单位只在输入时换算；删单位、改大小都不影响历史数据
+- 两个部分唯一索引代替 PG15 的 `NULLS NOT DISTINCT`；私人单位与内置单位同名由接口拦（409）
 
 ---
 
@@ -736,6 +771,9 @@ CREATE INDEX idx_ai_logs_cost ON ai_generation_logs(user_id, created_at) WHERE s
 - ⚠️ 液体食材按 g≈ml 近似（MVP 可接受，未来加 density 字段升级）
 
 **备选方案**：纯方案 B（unit 存在 `recipe_ingredients` + UnitConversion 表）。被否原因：N+1 查询风险高，AI 生成时单位归一化噩梦。
+
+**修订（2026-12-14，E1）**：单展示单位扩成多单位 —— 新表 `ingredient_units` 存换算系数（见 3a、DECISIONS 修订 8）。
+存储仍按规范单位归一化，营养计算路径不变；当初否决的「UnitConversion 表」顾虑（N+1、AI 归一化）因为「只在输入边界换算」而不成立。
 
 **简历素材**：
 > "Designed ingredient-level unit metadata (`default_unit + grams_per_unit`) to decouple user-friendly display from normalized internal storage. All quantities are stored in grams, enabling O(1) nutrition calculation while preserving user input fidelity via `input_amount/input_unit` fields.
