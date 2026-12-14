@@ -36,6 +36,15 @@ ERROR_CODES: dict[str, str] = {
     "ingredient.not_found": "食材不存在或不可见; params: id",
     "ingredient.unit_not_allowed": "该食材不支持此单位; params: name, name_i18n, unit, allowed",
     "ingredient.quantity_too_large": "换算后数量超过上限; params: name, name_i18n",
+    "ingredient.unit_exists": "该食材已有这个单位(E1); params: name, name_i18n, unit",
+    "ingredient.unit_limit": "一个食材的自定义单位数已达上限(E1); params: max",
+    "ingredient.unit_not_found": "自定义单位不存在或不是自己加的(E1); params: id",
+    "ingredient.unit_needs_amount": (
+        "热量未知, 没法按营养反推单位大小, 请直接填换算量(E1); params: name, name_i18n"
+    ),
+    "ingredient.unit_nutrition_mismatch": (
+        "填的营养与食材比例对不上(E1); params: name, name_i18n, amount, unit, mismatched"
+    ),
     # ---- 菜谱 ----
     "recipe.not_found": "菜谱不存在或不可见; params: id",
     "recipe_variant.not_found": "菜谱做法不存在或不可见; params: id",

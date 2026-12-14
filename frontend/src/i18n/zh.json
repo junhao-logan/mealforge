@@ -395,7 +395,12 @@
     "ingredient": {
       "not_found": "食材不存在（#{{id}}）。",
       "unit_not_allowed": "{{name}} 只能用 {{allowed}} 计量，不能用 {{unit}}。",
-      "quantity_too_large": "{{name}} 的数量过大。"
+      "quantity_too_large": "{{name}} 的数量过大。",
+      "unit_exists": "{{name}} 已经有「{{unit}}」这个单位了。",
+      "unit_limit": "一个食物最多只能加 {{max}} 个单位。",
+      "unit_not_found": "这个单位已经不存在了。",
+      "unit_needs_amount": "{{name}} 的热量未知，没法按营养算出单位大小，请直接填换算量。",
+      "unit_nutrition_mismatch": "填的营养和 {{name}} 的比例对不上，可能是另一种食物。"
     },
     "recipe": {
       "not_found": "菜谱不存在（#{{id}}）。"
