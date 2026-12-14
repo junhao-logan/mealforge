@@ -94,7 +94,7 @@
     "tabAll": "全部食物",
     "tabMine": "我的食物",
     "sort": "排序",
-    "sortRecent": "最近添加",
+    "sortRecent": "最近使用",
     "sortName": "字母",
     "createNewFood": "创建新食物",
     "noSearchHint": "没搜到 \"{{query}}\",可点上方\"创建新食物\"",

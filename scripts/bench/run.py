@@ -100,6 +100,8 @@ async def main(args: argparse.Namespace) -> None:
                  "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent"),
         Scenario("食材搜索 · 无结果 zzzz", "/ingredients?name=zzzz&limit=50&sort=recent"),
         Scenario("食材浏览 · 按中文名排序", "/ingredients?limit=50&sort=name&lang=zh"),
+        # 打开加库存弹窗的默认请求(不搜索, sort=recent); I20 起按最近使用排
+        Scenario("食材浏览 · 最近使用(打开弹窗)", "/ingredients?limit=50&sort=recent"),
         # D-P6 起才有的行为(基线里没有可比数字)
         Scenario("食材搜索 · 词中间 breast", "/ingredients?name=breast&limit=50&sort=recent"),
         Scenario("食材搜索 · 单个汉字 蛋", "/ingredients?name=蛋&limit=50&sort=recent"),
@@ -184,6 +186,7 @@ async def explain_search(client, engine) -> dict[str, str]:
         ("search_rare", "/ingredients?name=walnuts, premium, smoked&limit=50&sort=recent"),
         ("search_miss", "/ingredients?name=zzzz&limit=50&sort=recent"),
         ("search_fuzzy", "/ingredients?name=chiken&limit=50&sort=recent"),
+        ("browse_recent", "/ingredients?limit=50&sort=recent"),
     ]:
         captured.clear()
         event.listen(sync_engine, "before_cursor_execute", grab)

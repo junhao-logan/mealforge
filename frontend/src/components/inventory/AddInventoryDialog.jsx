@@ -89,7 +89,7 @@ function SelectIngredientView({ onPick, onCreateNew }) {
     const { t, i18n } = useTranslation()
     const lang = i18n.language || 'en'
     const [tab, setTab] = useState('all')          // 'all'(全部食物) | 'mine'(我的食物)
-    const [sort, setSort] = useState('recent')     // 'recent'(最近添加) | 'name'(字母)
+    const [sort, setSort] = useState('recent')     // 'recent'(最近使用, I20) | 'name'(字母)
     const [query, setQuery] = useState('')
     const debounced = useDebounce(query, 300)
     // 参数: 全部 / 我的, 最近 / 字母序(I18N-3: 按界面语言的译名排), 有输入才带 name
