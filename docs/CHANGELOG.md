@@ -998,3 +998,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 迁移 `b8e1f4c2a7d3`：`ingredients.nutrition_source`、`nutrition_ref_fdc_id`（回填）；种子脚本写入这两列；`IngredientRead` 加 `nutrition_source`
 - 配置 `USDA_API_KEY`、`USDA_TIMEOUT_SECONDS`；`.env.example` 同步
 - `tests/ai/test_usda.py`：+11；测试 289 → 300；决策 D-AI11；ERD 同步
+
+## 2026-12-14 — B4.4：查重命中但热量差太多时 USDA 仲裁
+
+- `app/ai/services.py`：`_find_existing_ingredient` 返回候选列表；新增 `kcal_too_different`、`_kcal_per_100g`；`_dedupe_or_create_ingredient` 对可疑命中查 USDA 仲裁，不一致则跳过候选
+- `tests/ai/test_dedupe_kcal_gap.py`：+7；测试 300 → 307；决策 D-AI12；第 4 批完成

@@ -135,8 +135,8 @@ def new_ingredient_names(
 _GRAM_BASED = func.coalesce(Ingredient.nutrition_basis_unit, "g") == "g"
 
 
-async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str]):
-    """按名字查重(全局或本人私有), 命中返回已有食材, 否则 None。
+async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str], *, limit: int = 1):
+    """按名字查重(全局或本人私有), 返回最多 limit 个候选(按优先级), 没有则空列表。
     去重同时比对译名(I18N-3): 中文生成的「鸡胸肉（生）」命中英文规范名的种子。
     F10: AI 给的其他语言名也参与去重
     (中文建过「小白菜」, 英文生成的 Bok choy 带着 zh=小白菜 也能命中)。
@@ -146,7 +146,7 @@ async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str]):
     norm = normalize_name(name)
     candidates = {norm} | {normalize_name(v) for v in i18n.values()}
     canonical_hit = Ingredient.name_normalized == norm
-    return (await db.execute(
+    return list((await db.execute(
         select(Ingredient).where(
             or_(
                 Ingredient.name_normalized.in_(candidates),
@@ -154,8 +154,29 @@ async def _find_existing_ingredient(db, user, name: str, i18n: dict[str, str]):
             ),
             visible_to(user.id),
             _GRAM_BASED,
-        ).order_by(canonical_hit.desc(), Ingredient.id).limit(1)
-    )).scalar_one_or_none()
+        ).order_by(canonical_hit.desc(), Ingredient.id).limit(limit)
+    )).scalars().all())
+
+
+# B4.4 / D-AI12: 名字撞上但营养差太多 = 很可能不是同一种东西。两条都满足才算「差太多」:
+# 相差超过较大值的一半(相对), 且每 100 g 相差超过 60 kcal(绝对, 避免低热量蔬菜 13 vs 25 误判)
+KCAL_GAP_RATIO = 0.5
+KCAL_GAP_ABS = 60
+
+
+def _kcal_per_100g(ing: Ingredient) -> float | None:
+    """按克计量食材的每 100 g 热量(营养基准不一定是 100 g, 如用户按 50 g 填的)。"""
+    if ing.per_100g_calories is None or not ing.nutrition_basis_amount:
+        return None
+    return float(ing.per_100g_calories) * 100 / float(ing.nutrition_basis_amount)
+
+
+def kcal_too_different(a: float | None, b: float | None) -> bool:
+    """两个每 100 g 热量是否差太多; 任一未知 → 不判(当作一致, 照常复用)。"""
+    if a is None or b is None:
+        return False
+    gap = abs(float(a) - float(b))
+    return gap > KCAL_GAP_ABS and gap > KCAL_GAP_RATIO * max(float(a), float(b))
 
 
 def usda_query(name: str, i18n: dict[str, str]) -> str | None:
@@ -173,6 +194,8 @@ async def _dedupe_or_create_ingredient(
     usda_match: usda.UsdaMatch | None = None,
 ) -> Ingredient:
     """新食材: 先按名字查重(见 _find_existing_ingredient), 命中 → 复用(用库里准确营养)。
+    B4.4 / D-AI12: 命中但热量与 AI 估算差太多时, 请 USDA 仲裁; USDA 也不支持(或查不到)
+    → 跳过这个候选(视为同名不同物), 依次看其他候选, 都不行就按下面新建。
     没命中时(E2 / D-AI11):
       · 有 USDA 结果且这条 USDA 记录库里已有(内置种子, 或自己之前建过的) → 复用它
         (跨语言、跨叫法也能对上: 「青江菜」和「小白菜」查到同一条 FDC 记录)
@@ -180,9 +203,19 @@ async def _dedupe_or_create_ingredient(
       · 否则 → 用 AI 估算新建, nutrition_source='ai_estimate'
     新建的都是克本位、source=ai_generated、私有。不 commit。"""
     i18n = new_ingredient_names(name, names, language)
-    ing = await _find_existing_ingredient(db, user, name, i18n)
-    if ing is not None:
-        return ing                         # 命中: 用库里的准确营养, 不用 AI 估
+    ai_kcal = (per100g or {}).get("calories")
+    looked_up = usda_match is not None
+    for ing in await _find_existing_ingredient(db, user, name, i18n, limit=5):
+        hit_kcal = _kcal_per_100g(ing)
+        if not kcal_too_different(hit_kcal, ai_kcal):
+            return ing                     # 命中: 用库里的准确营养, 不用 AI 估
+        # B4.4: 和 AI 估的差太多 → 请 USDA 仲裁(只在可疑时才查, 不给每次命中加外部调用)
+        if not looked_up:
+            usda_match = await usda.lookup(usda_query(name, i18n))
+            looked_up = True
+        if usda_match is not None and not kcal_too_different(hit_kcal, usda_match.calories):
+            return ing                     # USDA 站在库这边: AI 估错了, 照常复用
+        # 否则跳过这个候选(很可能只是同名), 看下一个; 都不行就新建
 
     if usda_match is not None:
         ing = (await db.execute(
@@ -224,7 +257,7 @@ async def _prefetch_usda(db, user, lines: list[dict], language: str | None) -> d
         if ln.get("ingredient_id") is not None:
             continue
         i18n = new_ingredient_names(ln["new_name"], ln.get("names"), language)
-        if await _find_existing_ingredient(db, user, ln["new_name"], i18n) is not None:
+        if await _find_existing_ingredient(db, user, ln["new_name"], i18n):
             continue
         q = usda_query(ln["new_name"], i18n)
         if q:
