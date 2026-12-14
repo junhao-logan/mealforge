@@ -4,6 +4,8 @@ from decimal import Decimal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from app.ingredients.schemas import IngredientUnitRead
+
 
 class ShoppingListGenerate(BaseModel):
     """生成清单: 给 source_meal_plan_id(从计划推导窗口) 或 start/end 二选一。"""
@@ -48,6 +50,10 @@ class ShoppingListItemRead(BaseModel):
     ingredient_name: str | None = None
     ingredient_name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str = "g"
+    # E5: 该用户在这个食材上可选的单位(同 IngredientRead), 结算时按「2 斤」「3 碗」填购买量;
+    # 纯文本项为空
+    unit_options: list[IngredientUnitRead] = Field(default_factory=list)
+    allowed_units: list[str] = Field(default_factory=list)
 
 
 class ShoppingListRead(BaseModel):

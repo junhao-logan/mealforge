@@ -35,9 +35,11 @@ from app.users.models import User
 router = APIRouter(prefix="/shopping-lists", tags=["shopping"])
 
 
-async def _read_items(db: AsyncSession, items) -> list[dict]:
-    """条目 → 响应 dict, 附带食材名与规范单位(A8, 一次查询)。"""
-    briefs = await ingredient_briefs(db, [it.ingredient_id for it in items])
+async def _read_items(db: AsyncSession, items, user_id) -> list[dict]:
+    """条目 → 响应 dict, 附带食材名与规范单位(A8)和该用户可选的单位(E5, 结算时选单位)。"""
+    briefs = await ingredient_briefs(
+        db, [it.ingredient_id for it in items], units_for=user_id, with_units=True,
+    )
     out = []
     for it in items:
         d = ShoppingListItemRead.model_validate(it).model_dump()
@@ -45,6 +47,8 @@ async def _read_items(db: AsyncSession, items) -> list[dict]:
         d["ingredient_name"] = info.get("name")
         d["ingredient_name_i18n"] = info.get("name_i18n", {})
         d["unit"] = info.get("unit", "g")
+        d["unit_options"] = info.get("unit_options", [])
+        d["allowed_units"] = info.get("allowed_units", [])
         out.append(d)
     return out
 
@@ -53,7 +57,7 @@ async def _read_list(db: AsyncSession, sl: ShoppingList) -> dict:
     return {
         **ShoppingListListItem.model_validate(sl).model_dump(),
         "source_meal_plan_id": sl.source_meal_plan_id,
-        "items": await _read_items(db, sl.items),
+        "items": await _read_items(db, sl.items, sl.user_id),
     }
 
 
@@ -204,7 +208,7 @@ async def add_item(
     item = await add_manual_item(db, sl, payload)   # A8: 已有同食材未购 manual 行则并入
     await db.commit()
     await db.refresh(item)
-    return (await _read_items(db, [item]))[0]
+    return (await _read_items(db, [item], user.id))[0]
 
 
 @router.patch(
@@ -242,4 +246,4 @@ async def purchase_item(
     await close_sibling_items(db, item)
     await db.commit()
     await db.refresh(item)
-    return (await _read_items(db, [item]))[0]
+    return (await _read_items(db, [item], user.id))[0]
