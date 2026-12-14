@@ -20,7 +20,12 @@ from app.ingredients.access import (
     visible_to,
 )
 from app.ingredients.models import Ingredient, IngredientUnit
-from app.ingredients.schemas import IngredientCreate, IngredientRead, IngredientUnitCreate
+from app.ingredients.schemas import (
+    IngredientCreate,
+    IngredientRead,
+    IngredientUnitCreate,
+    IngredientUnitSize,
+)
 from app.ingredients.units import (
     MAX_CUSTOM_UNITS_PER_INGREDIENT,
     attach_custom_units,
@@ -197,6 +202,27 @@ async def _visible_ingredient(db: AsyncSession, user: User, ingredient_id: int) 
     return (await ensure_visible_ingredients(db, user.id, [ingredient_id]))[ingredient_id]
 
 
+def _unit_size(ing: Ingredient, payload: IngredientUnitSize) -> tuple[Decimal, str, dict | None]:
+    """按请求算出单位大小(规范单位量) + 怎么定义的 + 原样留存的营养。加单位(E1)和改大小(E4)共用。"""
+    if payload.nutrition is not None:
+        nutrition = payload.nutrition.model_dump()
+        amount = derive_amount_from_nutrition(
+            ing, nutrition, accept_mismatch=payload.accept_mismatch
+        )
+        defined_by = "nutrition"
+        entered = {k: (None if v is None else float(v)) for k, v in nutrition.items()}
+    else:
+        amount, defined_by, entered = payload.amount_in_canonical, "amount", None
+    amount = round(amount, 6)
+    if amount <= 0:     # 极小的反推值四舍五入后可能是 0
+        raise AppError(
+            422, "ingredient.unit_needs_amount",
+            f"Cannot derive the unit size of '{ing.name}' from nutrition; give the amount instead",
+            name=ing.name, name_i18n=ing.name_i18n or {},
+        )
+    return amount, defined_by, entered
+
+
 @router.post("/{ingredient_id}/units", response_model=IngredientRead, status_code=201)
 async def add_ingredient_unit(
     ingredient_id: int,
@@ -222,27 +248,46 @@ async def add_ingredient_unit(
             max=MAX_CUSTOM_UNITS_PER_INGREDIENT,
         )
 
-    if payload.nutrition is not None:
-        nutrition = payload.nutrition.model_dump()
-        amount = derive_amount_from_nutrition(
-            ing, nutrition, accept_mismatch=payload.accept_mismatch
-        )
-        defined_by = "nutrition"
-        entered = {k: (None if v is None else float(v)) for k, v in nutrition.items()}
-    else:
-        amount, defined_by, entered = payload.amount_in_canonical, "amount", None
-    amount = round(amount, 6)
-    if amount <= 0:     # 极小的反推值四舍五入后可能是 0
-        raise AppError(
-            422, "ingredient.unit_needs_amount",
-            f"Cannot derive the unit size of '{ing.name}' from nutrition; give the amount instead",
-            name=ing.name, name_i18n=ing.name_i18n or {},
-        )
-
+    amount, defined_by, entered = _unit_size(ing, payload)
     db.add(IngredientUnit(
         ingredient_id=ing.id, unit=unit, amount_in_canonical=amount,
         defined_by=defined_by, entered_nutrition=entered, created_by_user_id=user.id,
     ))
+    await db.commit()
+    return await _visible_ingredient(db, user, ingredient_id)
+
+
+async def _own_unit(
+    db: AsyncSession, user: User, ingredient_id: int, unit_id: int
+) -> IngredientUnit:
+    """自己加的那个单位; 内置单位和别人的单位一律 404(不泄漏存在性)。"""
+    row = (await db.execute(
+        select(IngredientUnit).where(
+            IngredientUnit.id == unit_id,
+            IngredientUnit.ingredient_id == ingredient_id,
+            IngredientUnit.created_by_user_id == user.id,
+        )
+    )).scalar_one_or_none()
+    if row is None:
+        raise AppError(404, "ingredient.unit_not_found", f"Unit {unit_id} not found", id=unit_id)
+    return row
+
+
+@router.patch("/{ingredient_id}/units/{unit_id}", response_model=IngredientRead)
+async def update_ingredient_unit(
+    ingredient_id: int,
+    unit_id: int,
+    payload: IngredientUnitSize,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Ingredient:
+    """改自己加的单位的大小(E4), 可换填法(填量 ↔ 填营养), 校验同添加。只改大小不改名:
+    库存「按常用单位显示」(E3 / I22) 按单位名记, 改名会让显示悄悄退回规范单位。
+    历史库存 / 配方存的是规范单位量和当时的输入原文, 不受影响(D5 快照);
+    按这个单位显示的库存会按新大小重新折算。"""
+    ing = await _visible_ingredient(db, user, ingredient_id)
+    row = await _own_unit(db, user, ingredient_id, unit_id)
+    row.amount_in_canonical, row.defined_by, row.entered_nutrition = _unit_size(ing, payload)
     await db.commit()
     return await _visible_ingredient(db, user, ingredient_id)
 
@@ -257,15 +302,7 @@ async def delete_ingredient_unit(
     """删自己加的单位。历史库存 / 配方存的是规范单位量, 不受影响(D5 快照)。
     内置单位和别人的单位一律 404(不泄漏存在性)。"""
     await _visible_ingredient(db, user, ingredient_id)
-    row = (await db.execute(
-        select(IngredientUnit).where(
-            IngredientUnit.id == unit_id,
-            IngredientUnit.ingredient_id == ingredient_id,
-            IngredientUnit.created_by_user_id == user.id,
-        )
-    )).scalar_one_or_none()
-    if row is None:
-        raise AppError(404, "ingredient.unit_not_found", f"Unit {unit_id} not found", id=unit_id)
+    row = await _own_unit(db, user, ingredient_id, unit_id)
     await db.delete(row)
     await db.commit()
     return await _visible_ingredient(db, user, ingredient_id)

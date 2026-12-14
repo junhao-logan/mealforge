@@ -43,10 +43,12 @@ def canonical_unit(ingredient) -> str:
     return ingredient.nutrition_basis_unit or "g"
 
 
-def _option(unit, amount, kind, *, id=None, defined_by=None, deletable=False) -> dict:
+def _option(
+    unit, amount, kind, *, id=None, defined_by=None, entered_nutrition=None, deletable=False
+) -> dict:
     return {
         "id": id, "unit": unit, "amount_in_canonical": amount, "kind": kind,
-        "defined_by": defined_by, "deletable": deletable,
+        "defined_by": defined_by, "entered_nutrition": entered_nutrition, "deletable": deletable,
     }
 
 
@@ -77,6 +79,7 @@ def build_unit_options(ingredient, custom_units: Iterable) -> list[dict]:
         add(_option(
             row.unit, row.amount_in_canonical, "custom" if is_custom else "builtin",
             id=row.id, defined_by=row.defined_by, deletable=is_custom,
+            entered_nutrition=row.entered_nutrition if is_custom else None,
         ))
     return options
 

@@ -13,6 +13,8 @@ class IngredientUnitRead(BaseModel):
     amount_in_canonical: Decimal
     kind: Literal["primary", "canonical", "fixed", "builtin", "custom"]
     defined_by: str | None = None
+    # defined_by='nutrition' 时用户当初填的营养, 编辑表单预填用(E4); 只给本人的单位
+    entered_nutrition: dict | None = None
     deletable: bool = False
 
 
@@ -24,15 +26,26 @@ class UnitNutrition(BaseModel):
     fat: Decimal | None = Field(default=None, ge=0, le=100000)
 
 
-class IngredientUnitCreate(BaseModel):
-    """给食材加一个私人单位(E1): 二选一 ——
+class IngredientUnitSize(BaseModel):
+    """一个单位有多大(E1 / E4): 二选一 ——
     · amount_in_canonical: 直接填「1 碗 = 150 g」里的 150(规范单位量);
     · nutrition: 填「1 碗」的营养, 按热量反推换算量; 三大营养素对不上时 409,
-      确认后带 accept_mismatch=true 再提交。"""
-    unit: str = Field(min_length=1, max_length=20)
+      确认后带 accept_mismatch=true 再提交。
+    直接用作「改单位大小」(PATCH, E4) 的请求体: 只改大小, 不改名字。"""
     amount_in_canonical: Decimal | None = Field(default=None, gt=0, le=Decimal("999999"))
     nutrition: UnitNutrition | None = None
     accept_mismatch: bool = False
+
+    @model_validator(mode="after")
+    def _exactly_one(self):
+        if (self.amount_in_canonical is None) == (self.nutrition is None):
+            raise ValueError("give exactly one of amount_in_canonical or nutrition")
+        return self
+
+
+class IngredientUnitCreate(IngredientUnitSize):
+    """给食材加一个私人单位(E1) = 单位名 + 大小。"""
+    unit: str = Field(min_length=1, max_length=20)
 
     @field_validator("unit")
     @classmethod
@@ -41,12 +54,6 @@ class IngredientUnitCreate(BaseModel):
         if not v:
             raise ValueError("unit must not be blank")
         return v
-
-    @model_validator(mode="after")
-    def _exactly_one(self):
-        if (self.amount_in_canonical is None) == (self.nutrition is None):
-            raise ValueError("give exactly one of amount_in_canonical or nutrition")
-        return self
 
 
 class IngredientRead(BaseModel):
