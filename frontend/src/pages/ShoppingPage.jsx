@@ -4,6 +4,7 @@ import { AlertTriangle, Check, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
+import { UnitSelect } from '@/components/ingredients/UnitPicker'
 import { CheckoutDialog } from '@/components/shopping/CheckoutDialog'
 import { Card } from '@/components/ui/card'
 import {
@@ -15,7 +16,7 @@ import { api } from '@/lib/api'
 import { toISO } from '@/lib/dateRange'
 import { fmtAmount } from '@/lib/inventoryView'
 import { groupListItems } from '@/lib/shoppingView'
-import { unitLabel } from '@/lib/units'
+import { convertAmount, unitLabel, unitSourceOf } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
 const EMPTY = []
@@ -61,7 +62,8 @@ function ShoppingLists() {
     const { call } = useApi()
     const [selectedId, setActiveId] = useState(null)   // 用户点选的清单; 没点过就显示第一个
     const [generating, setGenerating] = useState(false)
-    // 勾选状态: 代表行 itemId → {checked, amount}
+    // 勾选状态: 代表行 itemId → {checked, amount, unit, prefilled}
+    // unit = 结算单位(E5, 默认规范单位); prefilled = 数量还是预填的「缺多少」, 换单位时跟着换算
     const [checkout, setCheckout] = useState({})
     const [showCheckout, setShowCheckout] = useState(false)
 
@@ -186,15 +188,34 @@ function ShoppingLists() {
                                         state={checkout[row.rep.id]}
                                         onToggle={(checked) => setCheckout((p) => ({
                                             ...p,
-                                            [row.rep.id]: {
-                                                checked,
-                                                amount: p[row.rep.id]?.amount
-                                                    ?? (row.needed ? String(Number(row.needed.toFixed(2))) : ''),
-                                            },
+                                            [row.rep.id]: p[row.rep.id]
+                                                ? { ...p[row.rep.id], checked }
+                                                : {
+                                                    checked,
+                                                    amount: row.needed ? String(Number(row.needed.toFixed(2))) : '',
+                                                    unit: row.unit,
+                                                    prefilled: true,
+                                                },
                                         }))}
                                         onAmount={(amount) => setCheckout((p) => ({
-                                            ...p, [row.rep.id]: { checked: p[row.rep.id]?.checked ?? true, amount },
+                                            ...p,
+                                            [row.rep.id]: {
+                                                ...p[row.rep.id], checked: p[row.rep.id]?.checked ?? true,
+                                                amount, prefilled: false,
+                                            },
                                         }))}
+                                        onUnit={(unit) => setCheckout((p) => {
+                                            const cur = p[row.rep.id] || {}
+                                            const from = cur.unit || row.unit
+                                            // 还是预填的量 → 换算(450 g → 0.9 斤); 自己填过的数不动(先打 2 再选斤 = 2 斤)
+                                            const converted = cur.prefilled
+                                                ? convertAmount(unitSourceOf(row.rep), cur.amount, from, unit)
+                                                : null
+                                            return {
+                                                ...p,
+                                                [row.rep.id]: { ...cur, unit, amount: converted ?? cur.amount },
+                                            }
+                                        })}
                                     />
                                 ))}
                             </div>
@@ -234,8 +255,8 @@ function ShoppingLists() {
     )
 }
 
-// 清单一行(可能是合并的多条): 勾选 + 输入实际购买量; 已购的显示状态
-function ShoppingItemRow({ row, state, onToggle, onAmount }) {
+// 清单一行(可能是合并的多条): 勾选 + 输入实际购买量和单位(E5); 已购的显示状态
+function ShoppingItemRow({ row, state, onToggle, onAmount, onUnit }) {
     const { t } = useTranslation()
     const name = row.name || t('mealPlans.unnamed')
     const amt = (v) => fmtAmount(v, row.unit)
@@ -248,7 +269,7 @@ function ShoppingItemRow({ row, state, onToggle, onAmount }) {
                     <span className="font-medium text-slate-900">{name}</span>
                 </div>
                 <span className="text-sm text-green-600">
-                    {row.purchasedAmt ? t('shopping.bought', { amount: amt(row.purchasedAmt) }) : ''}
+                    {row.purchasedAmt ? t('shopping.bought', { amount: fmtAmount(row.purchasedAmt, row.purchasedUnit) }) : ''}
                 </span>
             </Card>
         )
@@ -284,7 +305,13 @@ function ShoppingItemRow({ row, state, onToggle, onAmount }) {
                         value={state?.amount ?? ''}
                         onChange={(e) => onAmount(e.target.value)}
                     />
-                    <span className="text-sm text-slate-400">{unitLabel(row.unit)}</span>
+                    {/* 可选单位同加库存(E1): 规范单位 / 斤两 kg / 碗等; 纯文本项只有一个单位, 显示成标签 */}
+                    <UnitSelect
+                        ingredient={unitSourceOf(row.rep)}
+                        value={state?.unit || row.unit}
+                        onChange={onUnit}
+                        className="py-1"
+                    />
                 </div>
             )}
         </Card>
@@ -305,7 +332,7 @@ function buildCheckoutItems(rows, checkout, t) {
         .map((r) => ({
             item: r.rep,
             name: r.name || t('mealPlans.unnamed'),
-            unit: r.unit,
+            unit: checkout[r.rep.id].unit || r.unit,
             amount: checkout[r.rep.id].amount,
         }))
 }

@@ -317,13 +317,8 @@ async def mark_item_purchased(
     purchased_amount / purchased_unit = 用户输入原样; purchased_grams = 换算后的**规范单位量**
     (入库时 resolve_quantity 的结果, 如 2 piece 鸡胸 → 240 g), 与 needed_grams 同口径。
     """
-    item.is_purchased = True
-    item.purchased_at = datetime.now(UTC)
-    if purchased_amount is not None:
-        item.purchased_amount = purchased_amount
-        item.purchased_unit = purchased_unit
-        item.purchased_grams = purchased_amount   # 不入库的项没有换算依据, 原样记
-
+    # 先入库再改条目: 单位不认识等校验失败(422)时条目原样不动(E5: 结算可选单位后更容易碰到)
+    batch = None
     # 回流入库: 仅"入库项 + 关联食材 + 填了购买量"三者齐备时
     if (
         item.add_to_inventory
@@ -341,6 +336,13 @@ async def mark_item_purchased(
                 expires_at=expires_at,
             ),
         )
-        item.purchased_grams = batch.quantity_grams   # 规范单位量(与 needed_grams 同口径)
+
+    item.is_purchased = True
+    item.purchased_at = datetime.now(UTC)
+    if purchased_amount is not None:
+        item.purchased_amount = purchased_amount
+        item.purchased_unit = purchased_unit
+        # 入库项 = 换算后的规范单位量(与 needed_grams 同口径); 不入库的项没有换算依据, 原样记
+        item.purchased_grams = batch.quantity_grams if batch is not None else purchased_amount
     await db.flush()
     return item

@@ -98,3 +98,23 @@ export function canonicalAmount(ingredient, amount, unit) {
     if (!opt || opt.kind === 'canonical' || !(n > 0)) return null
     return n * Number(opt.amount_in_canonical)
 }
+
+// ── 采购结算选单位(E5): 清单条目只带 unit + unit_options + allowed_units, 包成 UnitSelect 认得的样子 ──
+
+export function unitSourceOf(item) {
+    const canonical = item?.unit || 'g'
+    return {
+        nutrition_basis_unit: canonical,
+        unit_options: item?.unit_options || [],
+        allowed_units: item?.allowed_units?.length ? item.allowed_units : [canonical],
+    }
+}
+
+// 同一个量换个单位表示(450 g → 0.9 斤), 保留两位小数; 换算不了(单位不认识 / 没填量)返回 null
+export function convertAmount(ingredient, amount, from, to) {
+    const n = Number(amount)
+    const f = optionOf(ingredient, from)
+    const t = optionOf(ingredient, to)
+    if (!(n > 0) || !f || !t) return null
+    return String(Number((n * Number(f.amount_in_canonical) / Number(t.amount_in_canonical)).toFixed(2)))
+}

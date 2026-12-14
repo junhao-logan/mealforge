@@ -4,7 +4,8 @@
 
 import { localName } from '@/lib/localName'
 
-// 返回显示行: { key, rep, items, name, unit, needed, autoAmt, manualAmt, purchased, purchasedAmt, merged }
+// 返回显示行: { key, rep, items, name, unit, needed, autoAmt, manualAmt, purchased, purchasedAmt, purchasedUnit, merged }
+// purchasedAmt + purchasedUnit = 用户结算时填的原样(E5: 可能是「2 斤」而不是规范单位)
 export function groupListItems(items) {
     const rows = []
     const groups = {}
@@ -18,7 +19,7 @@ export function groupListItems(items) {
         if (!groups[key]) {
             groups[key] = {
                 key, items: [], name: localName(it.ingredient_name, it.ingredient_name_i18n), unit: it.unit || 'g',
-                needed: 0, autoAmt: 0, manualAmt: 0, purchased: it.is_purchased, purchasedAmt: 0,
+                needed: 0, autoAmt: 0, manualAmt: 0, purchased: it.is_purchased, bought: [],
             }
             rows.push(groups[key])
         }
@@ -27,9 +28,11 @@ export function groupListItems(items) {
         const n = Number(it.needed_grams) || 0
         g.needed += n
         if (it.source === 'auto') g.autoAmt += n; else g.manualAmt += n
-        g.purchasedAmt += Number(it.purchased_amount) || 0
+        if (it.purchased_amount != null) g.bought.push(it)
     }
     for (const g of Object.values(groups)) {
+        Object.assign(g, purchasedOf(g.bought, g.unit))
+        delete g.bought
         // 代表行: 优先自动项(兄弟行由后端一起关)
         g.rep = g.items.find((i) => i.source === 'auto') || g.items[0]
         g.merged = g.items.length > 1
@@ -43,6 +46,23 @@ function single(it) {
         key: `item-${it.id}`, rep: it, items: [it],
         name: localName(it.ingredient_name, it.ingredient_name_i18n) || it.item_name, unit: it.unit || 'g',
         needed: n, autoAmt: it.source === 'auto' ? n : 0, manualAmt: it.source === 'auto' ? 0 : n,
-        purchased: it.is_purchased, purchasedAmt: Number(it.purchased_amount) || 0, merged: false,
+        purchased: it.is_purchased, merged: false,
+        ...purchasedOf(it.purchased_amount != null ? [it] : [], it.unit || 'g'),
+    }
+}
+
+// 已买多少: 都用同一个单位填的 → 原样相加(「已买 2 斤」); 单位不一 → 按规范单位量相加
+function purchasedOf(bought, canonical) {
+    if (bought.length === 0) return { purchasedAmt: 0, purchasedUnit: canonical }
+    const units = new Set(bought.map((it) => it.purchased_unit || canonical))
+    if (units.size === 1) {
+        return {
+            purchasedAmt: bought.reduce((s, it) => s + (Number(it.purchased_amount) || 0), 0),
+            purchasedUnit: [...units][0],
+        }
+    }
+    return {
+        purchasedAmt: bought.reduce((s, it) => s + (Number(it.purchased_grams) || 0), 0),
+        purchasedUnit: canonical,
     }
 }
