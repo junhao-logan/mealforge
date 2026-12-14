@@ -478,7 +478,7 @@
 - **备选（否决）**：只给 `HTTPBearer` 写子类改 401 —— 改动更小，但 404 / 405 照旧是英文串，只修一半
 - **刻意不动**：
   - 422 校验错误：沿用 I18N-2 的决定，保持 FastAPI 原格式（数组），前端已单独处理
-  - 500 未捕获异常：Starlette 的 `ServerErrorMiddleware` 在 CORS 中间件外层，返回的纯文本没有 CORS 头，浏览器读不到响应体，只看到网络错误。要修得把异常拦在 CORS 里面，另开一条处理
+  - 500 未捕获异常：Starlette 的 `ServerErrorMiddleware` 在 CORS 中间件外层，返回的纯文本没有 CORS 头，浏览器读不到响应体，只看到网络错误。要修得把异常拦在 CORS 里面，另开一条处理。**2026-12-14 由 I18N-6 补上**
 - **契约**：码仍登记在 `ERROR_CODES`，en / zh 翻译齐全；契约测试的静态扫描补了映射表写法，新码同样受「登记 ↔ 使用 ↔ 翻译」三向检查
 - **规模**：错误码 32 → 36；前端 `parseApiError` 不用改（字符串分支保留作最后兜底，如代理层返回的非 JSON 错误）
 
@@ -498,6 +498,24 @@
   - 不建表达式索引：只在可见食材上排序（量小，见技术债 #25）；也就不怕 ICU 大版本升级后排序规则变化导致索引需要重建（最坏只是顺序微调）
   - 没有中文名的食材按英文规范名排，落在中文之后（ICU 中文规则里拉丁字母在汉字后），对中文界面可接受
 - **规模**：迁移 1 条（只建 collation，不动表和数据）；测试 313 → 314（新测试用码位序与拼音序相反的词，去掉 collation 时会失败）
+
+---
+
+### I18N-6 — 未捕获异常也可读：CORS 内层兜底中间件 + `server.internal_error` ✅ 2026-12-14（BACKLOG F13）
+
+- **问题**：路由里漏出来的异常由 Starlette 的 `ServerErrorMiddleware` 处理，它**永远在最外层**（CORS 外面），返回纯文本 `Internal Server Error` 且没有 CORS 头。浏览器直接丢掉响应体，前端只拿到 `TypeError`（Chrome「Failed to fetch」、Safari「Load failed」），用户分不清是自己断网还是服务器出错，也没有任何线索可以报给开发者
+- **决定**：
+  - `app/core/error_handlers.py` 新增纯 ASGI 中间件 `UnhandledErrorMiddleware`，由 `install_error_handlers` 在 `CORSMiddleware` **之前** add（后 add 的在外层），所以它落在 CORS 内层，返回的 500 照常带 CORS 头
+  - 接住异常后：生成 8 位 `request_id`，`logger.exception` 记方法、路径和完整堆栈；返回 500 `{detail: {code: "server.internal_error", message: "Internal server error", params: {request_id}}}`
+  - 前端翻译为「服务器出错了，请稍后再试（错误编号 xxxx）」：用户截图里带编号，到 Fly 日志里一搜就能定位到那条堆栈
+  - `message` 只放通用英文，**不回传异常原文**（避免把 SQL、路径等内部信息漏给客户端）
+  - 响应已经开始发送（流式接口中途出错）时不改写，原样抛给外层：头已发出，再发一个 500 会破坏 ASGI 协议
+  - 顺带：前端 `api.js` 在 `fetch` 本身失败（真的断网 / 服务器不可达）时，抛 `ApiError(status 0)`，文案为 `common.networkError`「无法连接服务器，请检查网络后重试」；`AbortError` 原样抛出
+- **备选（否决）**：
+  - 给 `Exception` 注册 exception handler：Starlette 会把它挂到最外层的 `ServerErrorMiddleware` 上，仍在 CORS 外面，得手动复算 CORS 头（白名单、credentials），迟早与 `CORSMiddleware` 配置不一致
+  - `BaseHTTPMiddleware` 写法：会包装请求 / 响应流，对以后的流式接口（AI SSE）不友好；纯 ASGI 更轻
+- **规模**：错误码 36 → 37；en / zh 各 +2 条文案；测试 314 → 316（500 带 CORS 头 + request_id 与日志对得上 + 不泄露原文；流式中途出错不改写）
+- **验证**：真实 uvicorn 下故意抛异常，修复前 `text/plain` 无 CORS 头；修复后 `application/json` + `access-control-allow-origin`，日志首行 `Unhandled error request_id=… GET /…` 后接完整堆栈
 
 ---
 
@@ -815,7 +833,8 @@
   否则被捕获为参数并返回 422，且**不会** fallthrough 到后面的路由
 - **`lru_cache` 缓存的 settings**：改 `.env` 后需完全重启进程，`--reload` 不一定生效
 - **"假 CORS"**：后端 500 时无法附加 CORS 响应头，浏览器报的 CORS 是表象，
-  真因要看后端 Traceback
+  真因要看后端 Traceback（I18N-6 之后 500 已带 CORS 头和 `request_id`；
+  若仍看到「假 CORS」，说明异常发生在中间件之外或流式响应中途）
 - **`localhost` ≠ `127.0.0.1`**：origin 层面是不同源，同时影响 CORS 白名单与 Clerk `azp`，
   两处都须与浏览器地址栏一致
 - **排序必须全序**：可空/可重复的排序键需补唯一列（如 `id`）兜底，否则结果不确定
