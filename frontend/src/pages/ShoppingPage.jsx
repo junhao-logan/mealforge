@@ -1,10 +1,11 @@
 // src/pages/ShoppingPage.jsx —— 采购(清单管理 + 缺口预览带加入清单)
-// A8: 同一食材的自动 + 手动项合成一行; 缺口预览扣掉「已在清单」的在途量; 数量按食材规范单位显示。
+// A8: 同一食材的自动 + 手动项合成一行; 缺口预览扣掉「已在清单」的在途量。
+// I24: 数量按常用单位显示(同库存页 I22, 「需 3 碗（≈ 450 克）」), 结算 / 加入清单默认也用这个单位。
 import { AlertTriangle, Check, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
-import { UnitSelect } from '@/components/ingredients/UnitPicker'
+import { UnitHint, UnitSelect } from '@/components/ingredients/UnitPicker'
 import { CheckoutDialog } from '@/components/shopping/CheckoutDialog'
 import { Card } from '@/components/ui/card'
 import {
@@ -14,9 +15,9 @@ import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { toISO } from '@/lib/dateRange'
-import { fmtAmount } from '@/lib/inventoryView'
-import { groupListItems } from '@/lib/shoppingView'
-import { convertAmount, unitLabel, unitSourceOf } from '@/lib/units'
+import { fmtAmount, makeAmountFmt } from '@/lib/inventoryView'
+import { groupListItems, prefillIn } from '@/lib/shoppingView'
+import { canonicalAmount, convertAmount, unitSourceOf } from '@/lib/units'
 import { localName } from '@/lib/localName'
 
 const EMPTY = []
@@ -190,12 +191,8 @@ function ShoppingLists() {
                                             ...p,
                                             [row.rep.id]: p[row.rep.id]
                                                 ? { ...p[row.rep.id], checked }
-                                                : {
-                                                    checked,
-                                                    amount: row.needed ? String(Number(row.needed.toFixed(2))) : '',
-                                                    unit: row.unit,
-                                                    prefilled: true,
-                                                },
+                                                // I24: 预填「缺多少」按常用单位(3 碗), 单位下拉也默认它
+                                                : { checked, ...prefillIn(row.rep, row.needed), prefilled: true },
                                         }))}
                                         onAmount={(amount) => setCheckout((p) => ({
                                             ...p,
@@ -259,7 +256,10 @@ function ShoppingLists() {
 function ShoppingItemRow({ row, state, onToggle, onAmount, onUnit }) {
     const { t } = useTranslation()
     const name = row.name || t('mealPlans.unnamed')
-    const amt = (v) => fmtAmount(v, row.unit)
+    // I24: 按常用单位显示; 「需」附规范量(常用单位就是规范单位时为 null, 显示同以前)
+    const fmt = makeAmountFmt(row.rep)
+    const amt = fmt.amt
+    const neededCanonical = fmt.canonical(row.needed)
 
     if (row.purchased) {
         return (
@@ -286,7 +286,11 @@ function ShoppingItemRow({ row, state, onToggle, onAmount, onUnit }) {
                 />
                 <span className="font-medium text-slate-900">{name}</span>
                 {row.needed > 0 && (
-                    <span className="text-sm text-slate-400">{t('shopping.need', { amount: amt(row.needed) })}</span>
+                    <span className="text-sm text-slate-400">
+                        {neededCanonical
+                            ? t('shopping.needApprox', { amount: amt(row.needed), canonical: neededCanonical })
+                            : t('shopping.need', { amount: amt(row.needed) })}
+                    </span>
                 )}
                 {/* 自动 + 手动合并的行, 标出各自多少 */}
                 {row.merged && (
@@ -368,7 +372,7 @@ function ShortfallPreview() {
             {shortItems.length > 0 ? (
                 <div className="space-y-2">
                     {shortItems.map((it) => {
-                        const amt = (v) => fmtAmount(v, it.unit)
+                        const amt = makeAmountFmt(it).amt   // I24: 常用单位
                         const short = -Number(it.projected_remaining_grams)
                         const inList = Number(it.in_list_grams) || 0
                         const toAdd = Number(it.to_add_grams) || 0
@@ -422,7 +426,7 @@ function ShortfallPreview() {
                         {okItems.map((it) => (
                             <div key={it.ingredient_id} className="flex justify-between px-1">
                                 <span>{nameOf(it)}</span>
-                                <span className="text-slate-400">{t('shopping.remaining', { amount: fmtAmount(it.projected_remaining_grams, it.unit) })}</span>
+                                <span className="text-slate-400">{t('shopping.remaining', { amount: makeAmountFmt(it).amt(it.projected_remaining_grams) })}</span>
                             </div>
                         ))}
                     </div>
@@ -466,7 +470,25 @@ function AddToListForm({ target, lists, onClose }) {
     const { t } = useTranslation()
     const { call } = useApi()
     const [listId, setListId] = useState(() => String(lists[0]?.id || ''))
-    const [amount, setAmount] = useState(() => String(Number((target?.toAdd || 0).toFixed(2))))
+    // I24: 默认按常用单位预填「还差多少」(3 碗), 可换单位; 提交时换回规范单位(needed_grams)
+    const source = unitSourceOf(target)
+    const [initial] = useState(() => prefillIn(target, target?.toAdd))
+    const [amount, setAmount] = useState(initial.amount)
+    const [unit, setUnit] = useState(initial.unit)
+    const [prefilled, setPrefilled] = useState(true)
+
+    // 换单位: 还是预填的量 → 跟着换算; 自己打过的数不动(同结算 I21)
+    function changeUnit(next) {
+        const converted = prefilled ? convertAmount(source, amount, unit, next) : null
+        if (converted != null) setAmount(converted)
+        setUnit(next)
+    }
+
+    // 没改过预填(数量和单位都没动) → 原样提交原来的规范量, 避免「0.67 碗」存成 100.5 g
+    function neededCanonical() {
+        if (prefilled && unit === initial.unit && amount === initial.amount) return Number(target.toAdd)
+        return canonicalAmount(source, amount, unit) ?? Number(amount)
+    }
     const [submitting, setSubmitting] = useState(false)
     const [error, setError] = useState(null)
 
@@ -479,7 +501,7 @@ function AddToListForm({ target, lists, onClose }) {
             await call(api.post, `/shopping-lists/${listId}/items`, {
                 body: {
                     ingredient_id: target.ingredient_id,
-                    needed_grams: Number(amount),
+                    needed_grams: Number(neededCanonical().toFixed(2)),
                     add_to_inventory: true,
                 },
             })
@@ -509,14 +531,18 @@ function AddToListForm({ target, lists, onClose }) {
             </div>
             <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">
-                    {t('inventory.quantityUnit', { unit: unitLabel(target?.unit || 'g') })}
+                    {t('inventory.quantity')}
                 </label>
-                <input
-                    type="number" min="0" step="any" autoFocus
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                />
+                <div className="flex gap-2">
+                    <input
+                        type="number" min="0" step="any" autoFocus
+                        className="w-0 min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
+                        value={amount}
+                        onChange={(e) => { setAmount(e.target.value); setPrefilled(false) }}
+                    />
+                    <UnitSelect ingredient={source} value={unit} onChange={changeUnit} className="py-2" />
+                </div>
+                <UnitHint ingredient={source} amount={amount} unit={unit} />
             </div>
             {error && <p className="text-sm text-red-500">{error}</p>}
             <button
