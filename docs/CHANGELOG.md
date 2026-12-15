@@ -1146,3 +1146,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测试 +14（`tests/inventory/test_ledger_retention.py`），`test_list_sort_scope.py` 的造数据辅助函数同时写最后使用时间；382 → 396
 - 决策：DECISIONS I23（I20、I2 追加修订说明）
 - **线上清理（2026-12-14）**：部署时迁移回填了 `ingredient_last_used`。dry-run（Actions run 49360327857）显示流水共 17 条，可删 13 条（`meal_consumption` 8、`purchase` 5，都是 9 月 14 到 15 日的），整组暂留 0 条；Logan 确认后 apply（run 49377194596）删除 13 条，再跑 dry-run 剩 4 条、可删 0 条。每周定时真删需要仓库变量 `LEDGER_PURGE_APPLY=true`（由 Logan 在 GitHub 设置里添加）
+
+## 2026-12-15 — 采购清单 / 缺口页按常用单位显示（I24）
+
+- 后端：清单条目（`_read_items`）和缺口行（`compute_preview`）调用 I22 的 `attach_display_units`，多返回 `display_unit`；缺口行再带 `unit_options` / `allowed_units`。数量字段仍是规范单位
+- 前端：`lib/shoppingView.js` 新增 `prefillIn`（按常用单位预填）；`ShoppingPage` 清单行「需 3 碗（≈ 450 克）」、自动 / 手动拆分、缺口页各数量改用 `makeAmountFmt`；勾选结算默认常用单位；「加入清单」弹窗加单位下拉 + 「≈ 规范量」提示（没改预填时原样提交规范量）
+- 新文案 key：`shopping.needApprox`（en + zh）
+- 测试 +5（`tests/shopping/test_list_display_unit.py`）；396 → 401。没有迁移。电脑宽屏和 iPhone 宽度都截图检查过
+- 决策：DECISIONS I24（I21、I22 的「不做」追加说明）

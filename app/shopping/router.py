@@ -11,6 +11,7 @@ from app.core.database import get_db
 from app.core.dates import get_today
 from app.core.errors import AppError
 from app.ingredients.access import ingredient_briefs
+from app.inventory.reservations import attach_display_units
 from app.meal_plans.models import MealPlan
 from app.shopping.models import ShoppingList, ShoppingListItem
 from app.shopping.schemas import (
@@ -36,10 +37,12 @@ router = APIRouter(prefix="/shopping-lists", tags=["shopping"])
 
 
 async def _read_items(db: AsyncSession, items, user_id) -> list[dict]:
-    """条目 → 响应 dict, 附带食材名与规范单位(A8)和该用户可选的单位(E5, 结算时选单位)。"""
+    """条目 → 响应 dict, 附带食材名与规范单位(A8)、该用户可选的单位(E5, 结算时选单位)
+    和常用单位(I24, 按库存页同一规则显示「需 3 碗」)。"""
     briefs = await ingredient_briefs(
         db, [it.ingredient_id for it in items], units_for=user_id, with_units=True,
     )
+    await attach_display_units(db, user_id, briefs)   # I24: 「需 3 碗」, 同库存页的常用单位(I22)
     out = []
     for it in items:
         d = ShoppingListItemRead.model_validate(it).model_dump()
@@ -49,6 +52,7 @@ async def _read_items(db: AsyncSession, items, user_id) -> list[dict]:
         d["unit"] = info.get("unit", "g")
         d["unit_options"] = info.get("unit_options", [])
         d["allowed_units"] = info.get("allowed_units", [])
+        d["display_unit"] = info.get("display_unit", d["unit"])
         out.append(d)
     return out
 

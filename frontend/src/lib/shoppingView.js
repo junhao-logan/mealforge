@@ -2,7 +2,9 @@
 // A8: 清单里同一食材的自动项 + 手动项在界面上合成一行(数据库仍是多行, 重算时手动部分不丢)。
 // 结算时只提交代表行, 后端会把同食材的兄弟行一起标记已购(不重复入库)。
 
+import { makeAmountFmt } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
+import { convertAmount, unitSourceOf } from '@/lib/units'
 
 // 返回显示行: { key, rep, items, name, unit, needed, autoAmt, manualAmt, purchased, purchasedAmt, purchasedUnit, merged }
 // purchasedAmt + purchasedUnit = 用户结算时填的原样(E5: 可能是「2 斤」而不是规范单位)
@@ -65,4 +67,17 @@ function purchasedOf(bought, canonical) {
         purchasedAmt: bought.reduce((s, it) => s + (Number(it.purchased_grams) || 0), 0),
         purchasedUnit: canonical,
     }
+}
+
+// I24: 勾选 / 加入清单时的预填 —— 按常用单位(同库存页 I22)填「缺多少」: 450 g → { amount: '3', unit: '碗' }。
+// item = 清单条目或缺口行(带 unit / display_unit / unit_options); canonicalAmt = 规范单位量。
+// 换算不了或四舍五入成 0(3 g 米 = 0 斤)时退回规范单位, 不预填「0 斤」。
+export function prefillIn(item, canonicalAmt) {
+    const canonicalUnit = item?.unit || 'g'
+    const n = Number(canonicalAmt) || 0
+    const plain = { amount: n ? String(Number(n.toFixed(2))) : '', unit: canonicalUnit }
+    const unit = makeAmountFmt(item).unit
+    if (unit === canonicalUnit || !(n > 0)) return plain
+    const converted = convertAmount(unitSourceOf(item), n, canonicalUnit, unit)
+    return Number(converted) > 0 ? { amount: converted, unit } : plain
 }
