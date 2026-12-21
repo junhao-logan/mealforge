@@ -342,6 +342,7 @@
     "checkout": "结算 ({{count}} 项) →",
     "bought": "已买 {{amount}}",
     "need": "需 {{amount}}",
+    "needApprox": "需 {{amount}}（≈ {{canonical}}）",
     "buyAmountPh": "买入量",
     "analyzing": "分析未来7天缺口…",
     "noMeals": "未来7天没有排餐,无需采购。先去餐计划排餐",

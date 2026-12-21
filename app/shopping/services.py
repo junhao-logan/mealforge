@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.dates import today_in
 from app.ingredients.access import ensure_visible_ingredients, ingredient_briefs
 from app.inventory.models import InventoryItem
+from app.inventory.reservations import attach_display_units
 from app.inventory.schemas import InventoryItemCreate
 from app.inventory.services import create_inventory_item
 from app.meal_plans.models import MealPlan, MealPlanEntry
@@ -133,7 +134,9 @@ async def compute_preview(
 
     in_flight = await in_flight_by_ingredient(db, user_id)
     ids = set(demand) | set(stock)
-    briefs = await ingredient_briefs(db, ids)
+    # I24: 带上可选单位 + 常用单位(同库存页 I22), 缺口页按「缺 3 碗」显示、加入清单可选单位
+    briefs = await ingredient_briefs(db, ids, units_for=user_id, with_units=True)
+    await attach_display_units(db, user_id, briefs)
 
     rows: list[dict] = []
     for ingredient_id in ids:
@@ -147,6 +150,9 @@ async def compute_preview(
             "name": info.get("name"),
             "name_i18n": info.get("name_i18n", {}),
             "unit": info.get("unit", "g"),
+            "display_unit": info.get("display_unit", info.get("unit", "g")),
+            "unit_options": info.get("unit_options", []),
+            "allowed_units": info.get("allowed_units", []),
             "actual_grams": actual,
             "demand_grams": need,
             "projected_remaining_grams": remaining,   # 可负 = 会缺

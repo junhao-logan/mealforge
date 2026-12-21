@@ -54,6 +54,9 @@ class ShoppingListItemRead(BaseModel):
     # 纯文本项为空
     unit_options: list[IngredientUnitRead] = Field(default_factory=list)
     allowed_units: list[str] = Field(default_factory=list)
+    # I24: 常用单位(该用户最近一次入库这个食材用的单位, 同库存页 I22), 只决定显示和结算默认单位;
+    # 纯文本项 / 不可用时 = unit
+    display_unit: str | None = None
 
 
 class ShoppingListRead(BaseModel):
@@ -109,6 +112,10 @@ class PreviewItem(BaseModel):
     name: str | None = None
     name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名
     unit: str = "g"                      # 规范单位
+    # I24: 常用单位(同库存页 I22) + 可选单位, 缺口页按「缺 3 碗」显示、加入清单弹窗选单位
+    display_unit: str | None = None
+    unit_options: list[IngredientUnitRead] = Field(default_factory=list)
+    allowed_units: list[str] = Field(default_factory=list)
     actual_grams: Decimal
     demand_grams: Decimal
     projected_remaining_grams: Decimal   # 负 = 排的饭会缺这么多
