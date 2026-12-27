@@ -29,7 +29,7 @@ from app.ingredients.access import (
 from app.ingredients.models import Ingredient, IngredientUnit
 from app.ingredients.units import attach_custom_units, unit_factor
 from app.ingredients.usda_portions import import_builtin_units
-from app.inventory.models import InventoryItem
+from app.inventory.models import IngredientLastUsed, InventoryItem
 from app.meal_plans.schemas import AMOUNT_MAX
 from app.recipes.models import Recipe, RecipeIngredient, RecipeVariant
 from app.recipes.services import (
@@ -502,19 +502,28 @@ def _validate_plan(tool_input: dict, catalog_ids: set[int], days: int,
 
 
 async def _ingredient_palette(
-    db: AsyncSession, user_id, *, only_ids=None, language: str | None = None
+    db: AsyncSession, user_id, *, only_ids=None, language: str | None = None,
+    recent_first: bool = False,
 ) -> list[dict]:
     """现编新菜谱的 grounding: 用户可见食材(全局或本人私有)的 id + 名字 + 规范单位 + 其他单位。
     only_ids 给定时只取这些(用于"只用库存"—— 限定在库存食材里现编)。
     上限 80 条(控 prompt 体积); 先放自己建的、再按名字排, 截断结果稳定可复现。
     名字按生成语言给(I18N-3); 截断顺序仍按规范名, 与语言无关。
     E1: other_units = 食材自己的单位(展示单位 / 内置 / 本人加的, 带大小), 让 AI 能写「1 碗米」;
-    斤 / 两这类固定换算不列(人人都懂, 省 prompt), 但 units(校验用)里有。"""
-    stmt = (
-        select(Ingredient)
-        .where(visible_to(user_id))
-        .order_by((Ingredient.created_by_user_id == user_id).desc(), Ingredient.name)
-    )
+    斤 / 两这类固定换算不列(人人都懂, 省 prompt), 但 units(校验用)里有。
+    recent_first(小票识别, I25): 最近入库 / 用过的食材排最前 —— 小票上大多是常买的东西,
+    食材多于 80 个时不能让它们被截掉。"""
+    stmt = select(Ingredient).where(visible_to(user_id))
+    if recent_first:
+        last_used = (
+            select(IngredientLastUsed.ingredient_id, IngredientLastUsed.last_used_at)
+            .where(IngredientLastUsed.user_id == user_id)
+            .subquery()
+        )
+        stmt = stmt.outerjoin(last_used, last_used.c.ingredient_id == Ingredient.id).order_by(
+            last_used.c.last_used_at.desc().nulls_last()
+        )
+    stmt = stmt.order_by((Ingredient.created_by_user_id == user_id).desc(), Ingredient.name)
     if only_ids is not None:
         if not only_ids:
             return []

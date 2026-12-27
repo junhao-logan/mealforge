@@ -12,6 +12,7 @@ from app.ingredients.router import router as ingredients_router
 from app.inventory.router import router as inventory_router
 from app.meal_plans.router import router as meal_plans_router
 from app.nutrition.router import router as nutrition_router
+from app.receipts.router import router as receipts_router
 from app.recipes.router import router as recipes_router
 from app.shopping.router import router as shopping_router
 from app.users.router import router as users_router
@@ -59,6 +60,7 @@ app.include_router(nutrition_router)
 app.include_router(meal_plans_router)
 app.include_router(inventory_router)
 app.include_router(shopping_router)
+app.include_router(receipts_router)
 
 
 @app.get("/")

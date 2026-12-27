@@ -14,6 +14,7 @@ from google.genai import types
 
 from app.ai.meal_plan_tool import SAVE_MEAL_PLAN_TOOL
 from app.ai.prompts import MEAL_PLAN_SYSTEM_PROMPT, SYSTEM_PROMPT
+from app.ai.receipt_tool import RECEIPT_SYSTEM_PROMPT, SAVE_RECEIPT_TOOL
 from app.ai.recipe_tool import SAVE_RECIPE_TOOL
 from app.core.config import get_settings
 
@@ -30,11 +31,15 @@ class AiError(Exception):
     """AI 调用/解析失败(超时、拒答、没按工具返回等)。"""
 
 
-async def _call_tool(system_prompt: str, user_message: str, tool_def: dict) -> AiResult:
+async def _call_tool(
+    system_prompt: str, user_message: str, tool_def: dict,
+    *, attachment: tuple[bytes, str] | None = None, max_tokens: int | None = None,
+) -> AiResult:
     """通用: 强制 Gemini 调用指定 function 并返回其入参 + token。
 
-    recipe 生成、meal_plan 生成共用此核 —— 供应商细节只此一处, 加新 AI 功能
+    recipe 生成、meal_plan 生成、小票识别共用此核 —— 供应商细节只此一处, 加新 AI 功能
     只需新增 tool schema + 一个瘦包装, 不重复调用逻辑。
+    attachment = (文件字节, MIME): 图片 / PDF 与文字一起发给模型(多模态, 小票识别 I25)。
     """
     settings = get_settings()
     client = genai.Client(api_key=settings.gemini_api_key)
@@ -46,7 +51,7 @@ async def _call_tool(system_prompt: str, user_message: str, tool_def: dict) -> A
     )
     config = types.GenerateContentConfig(
         system_instruction=system_prompt,
-        max_output_tokens=settings.ai_max_tokens,
+        max_output_tokens=max_tokens or settings.ai_max_tokens,
         tools=[types.Tool(function_declarations=[fn])],
         tool_config=types.ToolConfig(
             function_calling_config=types.FunctionCallingConfig(mode="ANY")
@@ -54,9 +59,14 @@ async def _call_tool(system_prompt: str, user_message: str, tool_def: dict) -> A
         automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True),
     )
 
+    contents: str | list = user_message
+    if attachment is not None:
+        data, mime_type = attachment
+        contents = [types.Part.from_bytes(data=data, mime_type=mime_type), user_message]
+
     try:
         resp = await client.aio.models.generate_content(
-            model=settings.gemini_model, contents=user_message, config=config,
+            model=settings.gemini_model, contents=contents, config=config,
         )
     except Exception as e:   # 网络/超时/SDK 错误, 统一成 AiError
         raise AiError(f"Gemini 调用失败: {e}") from e
@@ -84,3 +94,11 @@ async def generate_recipe_raw(user_message: str) -> AiResult:
 async def generate_meal_plan_raw(user_message: str) -> AiResult:
     """生成周计划(Week 8)。"""
     return await _call_tool(MEAL_PLAN_SYSTEM_PROMPT, user_message, SAVE_MEAL_PLAN_TOOL)
+
+
+async def generate_receipt_raw(user_message: str, data: bytes, mime_type: str) -> AiResult:
+    """读一张小票(图片或 PDF)成结构化行(I25)。行多时输出长, 单独的 token 上限。"""
+    return await _call_tool(
+        RECEIPT_SYSTEM_PROMPT, user_message, SAVE_RECEIPT_TOOL,
+        attachment=(data, mime_type), max_tokens=get_settings().receipt_max_tokens,
+    )

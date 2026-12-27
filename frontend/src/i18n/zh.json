@@ -436,6 +436,13 @@
       "already_purchased": "该项已标记为已购买。",
       "amount_required": "请填写实际购买量，才能入库。"
     },
+    "receipt": {
+      "not_found": "小票不存在（#{{id}}）。",
+      "daily_limit": "每天最多识别 {{max}} 张小票，请明天再试。",
+      "file_too_large": "文件太大（最大 {{max_mb}} MB）。",
+      "unsupported_file": "请上传照片（JPEG、PNG、WebP、HEIC）或 PDF。",
+      "unreadable": "没能读出小票内容，换一张更清楚、更平整的照片试试。"
+    },
     "nutrition": {
       "body_metrics_incomplete": "请先补全身体数据，缺少：{{fields}}。",
       "goal_not_set": "尚未设置营养目标。"

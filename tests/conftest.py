@@ -10,6 +10,7 @@ from app.ingredients import models as _ingredients  # noqa: F401
 from app.inventory import models as _inventory  # noqa: F401
 from app.meal_plans import models as _meal_plans  # noqa: F401
 from app.nutrition import models as _nutrition  # noqa: F401
+from app.receipts import models as _receipts  # noqa: F401
 from app.recipes import models as _recipes  # noqa: F401
 from app.shopping import models as _shopping  # noqa: F401
 
