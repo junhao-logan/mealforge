@@ -75,7 +75,7 @@ async def test_fixed_conversions_for_mass_food(api_client):
         Decimal("500.00"), Decimal("100.00"), Decimal("500.00"), Decimal("185.00")]
 
     r = await client.post("/ingredients", json={"name": "酱油", "nutrition_basis_unit": "ml"})
-    assert r.json()["allowed_units"] == ["ml", "l", "汤匙", "茶匙"]
+    assert r.json()["allowed_units"] == ["ml", "l", "汤匙", "茶匙", "gal", "qt", "fl oz"]
     assert _options(r.json())["汤匙"]["amount_in_canonical"] == "15"
     assert _options(r.json())["汤匙"]["kind"] == "fixed"
 
@@ -88,7 +88,7 @@ async def test_add_custom_unit_by_amount(api_client):
         "unit": " 碗 ", "amount_in_canonical": 150})
     assert r.status_code == 201, r.text
     body = r.json()
-    assert body["allowed_units"] == ["cup", "g", "kg", "斤", "两", "碗"]
+    assert body["allowed_units"] == ["cup", "g", "kg", "斤", "两", "lb", "oz", "碗"]
     bowl = _options(body)["碗"]
     assert bowl["kind"] == "custom" and bowl["deletable"] is True
     assert bowl["defined_by"] == "amount" and Decimal(bowl["amount_in_canonical"]) == 150
