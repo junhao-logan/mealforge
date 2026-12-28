@@ -217,6 +217,7 @@ async def _dedupe_or_create_ingredient(
     *, language: str | None = None, names: dict[str, str] | None = None,
     usda_match: usda.UsdaMatch | None = None,
     created: list[Ingredient] | None = None,
+    branded: bool = False,
 ) -> Ingredient:
     """新食材: 先按名字查重(见 _find_existing_ingredient), 命中 → 复用(用库里准确营养)。
     B4.4 / D-AI12: 命中但热量与 AI 估算差太多时, 请 USDA 仲裁; USDA 也不支持(或查不到)
@@ -227,11 +228,15 @@ async def _dedupe_or_create_ingredient(
       · 有 USDA 结果 → 用 USDA 营养新建, nutrition_source='usda'
       · 否则 → 用 AI 估算新建, nutrition_source='ai_estimate'
     新建的都是克本位、source=ai_generated、私有; 新建的同时追加到 created(给调用方导份量, E6)。
+    branded=True(I28, 小票里的品牌商品, usda_match 是品牌库那条记录): 不按名字查重
+    (「Alexia 红薯薯条」不该复用通用的「红薯」), 只按 fdc_id 复用;
+    新建的 nutrition_source='usda_branded'。
     不 commit。"""
     i18n = new_ingredient_names(name, names, language)
     ai_kcal = (per100g or {}).get("calories")
     looked_up = usda_match is not None
-    for ing in await _find_existing_ingredient(db, user, name, i18n, limit=5):
+    by_name = [] if branded else await _find_existing_ingredient(db, user, name, i18n, limit=5)
+    for ing in by_name:
         hit_kcal = _kcal_per_100g(ing)
         if not kcal_too_different(hit_kcal, ai_kcal):
             return ing                     # 命中: 用库里的准确营养, 不用 AI 估
@@ -267,7 +272,10 @@ async def _dedupe_or_create_ingredient(
         per_100g_protein=_num(p.get("protein")),
         per_100g_carbs=_num(p.get("carbs")),
         per_100g_fat=_num(p.get("fat")),
-        nutrition_source="usda" if usda_match is not None else "ai_estimate",
+        nutrition_source=(
+            "usda_branded" if branded and usda_match is not None
+            else "usda" if usda_match is not None else "ai_estimate"
+        ),
         nutrition_ref_fdc_id=usda_match.fdc_id if usda_match is not None else None,
     )
     db.add(ing)

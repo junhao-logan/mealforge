@@ -1,0 +1,201 @@
+# tests/receipts/test_receipt_branded.py
+"""小票里的品牌商品(I28): USDA 品牌库挑记录、识别时作为候选、确认时建成 usda_branded 食材。
+USDA 和 AI 一律 mock; 缓存换成内存版(CI 没有 Redis)。"""
+from decimal import Decimal
+
+import pytest
+from sqlalchemy import select
+
+import app.ai.client as ai_client
+from app.ai import usda
+from app.ai.client import AiResult
+from app.core.config import get_settings
+from app.ingredients.models import Ingredient
+from app.inventory.models import InventoryItem
+from tests.factories import make_ingredient
+
+pytestmark = pytest.mark.asyncio(loop_scope="session")
+
+JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 64
+
+
+def _food(fdc, desc, brand, kcal=150, package=None, owner=None):
+    food = {
+        "fdcId": fdc, "description": desc, "dataType": "Branded",
+        "brandOwner": owner or f"{brand} Foods Inc.", "brandName": brand.upper(),
+        "foodNutrients": [
+            {"nutrientId": 1008, "value": kcal}, {"nutrientId": 1003, "value": 2.5},
+            {"nutrientId": 1005, "value": 21}, {"nutrientId": 1004, "value": 7},
+        ],
+    }
+    if package:
+        food["packageWeight"] = package
+    return food
+
+
+@pytest.fixture(autouse=True)
+def fake_cache(monkeypatch):
+    store = {}
+
+    async def get(_redis, key):
+        return store.get(key)
+
+    async def set_(_redis, key, value, ttl=0):
+        store[key] = value
+    monkeypatch.setattr(usda, "cache_get", get)
+    monkeypatch.setattr(usda, "cache_set", set_)
+    return store
+
+
+@pytest.fixture
+def branded_api(monkeypatch):
+    """开启 USDA + 替换品牌库搜索; calls 记录查询词, responses 按查询词给结果。"""
+    monkeypatch.setattr(get_settings(), "usda_api_key", "test-key")
+    state = {"calls": [], "responses": {}}
+
+    async def fake_search(query):
+        state["calls"].append(query)
+        return state["responses"].get(query, {"foods": []})
+    monkeypatch.setattr(usda, "_search_branded", fake_search)
+
+    async def no_generic(query):       # 通用库(确认时给新食物查营养): 这里都查不到
+        return {"foods": []}
+    monkeypatch.setattr(usda, "_search", no_generic)
+
+    async def no_portions(fdc_ids, **kw):
+        return []
+    monkeypatch.setattr(usda, "fetch_foods", no_portions)
+    return state
+
+
+def _receipt(*lines):
+    async def fake(prompt, data, mime_type, model=None):
+        return AiResult(tool_input={"is_receipt": True, "lines": list(lines)},
+                        input_tokens=1500, output_tokens=700)
+    return fake
+
+
+async def _upload(client):
+    files = {"file": ("r.jpg", JPEG, "image/jpeg")}
+    return await client.post("/receipts/parse?lang=zh", files=files)
+
+
+# ── 挑记录 ──
+
+async def test_parse_branded_needs_brand_and_picks_closest_product():
+    payload = {"foods": [
+        _food(1, "SWEET POTATO FRIES, SEASONED", "Alexia"),
+        _food(2, "SWEET POTATO WAFFLE FRIES", "Alexia", package="20 oz/567 g"),
+        _food(3, "SWEET POTATO WAFFLE FRIES WITH SEA SALT", "Ore-Ida"),  # 别的牌子
+    ]}
+    m = usda.parse_branded(payload, "Alexia", "sweet potato waffle fries")
+    assert m.fdc_id == "2" and m.package_grams == 567.0 and m.brand == "Alexia"
+    assert m.display_name() == "Alexia Sweet potato waffle fries"
+    # 牌子对不上 → 没有; 商品名一个词都不重合 → 没有(宁可不给, 也不拿错口味)
+    assert usda.parse_branded(payload, "Kirkland", "sweet potato waffle fries") is None
+    assert usda.parse_branded(payload, "Alexia", "onion rings") is None
+
+
+async def test_parse_branded_skips_records_without_calories():
+    food = _food(9, "NACHO CHEESE TORTILLA CHIPS", "Doritos")
+    food["foodNutrients"] = [{"nutrientId": 1003, "value": 6}]
+    assert usda.parse_branded({"foods": [food]}, "Doritos", "tortilla chips") is None
+
+
+async def test_package_grams():
+    assert usda.package_grams("20 oz/567 g") == 567.0
+    assert usda.package_grams("1.5 lbs") == 680.4
+    assert usda.package_grams("12 fl oz/355 mL") is None    # 容量不是重量
+    assert usda.package_grams(None) is None
+
+
+async def test_branded_lookup_caches_hits_and_misses(branded_api):
+    branded_api["responses"]["alexia sweet potato waffle fries"] = {"foods": [
+        _food(2, "SWEET POTATO WAFFLE FRIES", "Alexia", package="567 g")]}
+    a = await usda.branded_lookup("Alexia", "sweet potato waffle fries")
+    b = await usda.branded_lookup("Alexia", "sweet potato waffle fries")
+    assert a == b and a.fdc_id == "2"
+    assert await usda.branded_lookup("Nobody", "thing") is None
+    assert await usda.branded_lookup("Nobody", "thing") is None
+    assert branded_api["calls"] == ["alexia sweet potato waffle fries", "nobody thing"]
+    assert await usda.branded_lookup(None, "thing") is None         # 没牌子不查
+
+
+# ── 识别 → 确认 ──
+
+async def test_parse_offers_branded_product_and_confirm_creates_it(
+    api_client, monkeypatch, branded_api,
+):
+    client, db, user = api_client
+    potato = await make_ingredient(
+        db, "sweet potato", name_i18n={"en": "sweet potato", "zh": "红薯"})
+    branded_api["responses"]["alexia sweet potato waffle fries"] = {"foods": [
+        _food(2, "SWEET POTATO WAFFLE FRIES", "Alexia", kcal=150, package="20 oz/567 g")]}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        # 有牌子: 品牌库对上 → 预选品牌商品(ingredient_id 空 + new_ingredient 带 fdc_id), 量 = 2 包
+        {
+            "raw_text": "ALEXIA SWT POT WAF", "kind": "food", "quantity": 2, "total_price": 11.98,
+            "brand": "Alexia", "names": {"en": "sweet potato waffle fries", "zh": "红薯华夫薯条"},
+            "ingredient_id": potato.id, "amount": 1, "unit": "lb",
+        },
+        {   # 有牌子但品牌库没有(店铺自有牌子)→ 照旧
+            "raw_text": "FIRST ST OVEN ROAST", "kind": "food", "total_price": 7.99,
+            "brand": "First Street", "names": {"en": "roast beef", "zh": "烤牛肉"},
+        },
+    ))
+    resp = await _upload(client)
+    assert resp.status_code == 200, resp.text
+    alexia, roast = resp.json()["lines"]
+
+    assert alexia["ingredient_id"] is None and alexia["confidence"] == "medium"
+    ni = alexia["new_ingredient"]
+    assert ni["fdc_id"] == "2" and ni["brand"] == "Alexia" and Decimal(ni["package_grams"]) == 567
+    assert ni["names"] == {"en": "Alexia Sweet potato waffle fries", "zh": "Alexia 红薯华夫薯条"}
+    assert Decimal(ni["per100g"]["calories"]) == 150
+    assert Decimal(alexia["amount"]) == Decimal("1134.0") and alexia["unit"] == "g"
+    assert alexia["amount_estimated"] is False
+    assert [c["id"] for c in alexia["candidates"]] == [potato.id]      # 通用的留作备选
+    assert alexia["prediction"]["source"] == "branded" and alexia["prediction"]["fdc_id"] == "2"
+    assert roast["new_ingredient"]["fdc_id"] is None and roast["prediction"]["fdc_id"] is None
+
+    body = {"lines": [{
+        "raw_text": alexia["raw_text"], "kind": "food", "total_price": "11.98",
+        "prediction": alexia["prediction"],
+        "stock_in": {"new_ingredient": ni, "input_amount": "1134", "input_unit": "g",
+                     "location": "freezer"},
+    }]}
+    resp = await client.post("/receipts", json=body)
+    assert resp.status_code == 201, resp.text
+    by_fdc = select(Ingredient).where(Ingredient.nutrition_ref_fdc_id == "2")
+    ing = (await db.execute(by_fdc)).scalar_one()
+    assert ing.nutrition_source == "usda_branded" and ing.visibility == "private"
+    assert ing.name == "Alexia Sweet potato waffle fries" and ing.per_100g_calories == 150
+    assert ing.id != potato.id                                          # 没按名字复用通用食材
+    item = (await db.execute(
+        select(InventoryItem).where(InventoryItem.ingredient_id == ing.id))).scalar_one()
+    assert item.quantity_grams == Decimal("1134")
+
+    # 同一商品再买一次: 识别时直接对上之前建的(high), 确认时也按 fdc_id 复用, 不重复建
+    resp = await _upload(client)
+    again = resp.json()["lines"][0]
+    assert again["ingredient_id"] == ing.id and again["confidence"] == "high"
+    assert again["new_ingredient"] is None and again["prediction"]["source"] == "branded"
+    resp = await client.post("/receipts", json=body)
+    assert resp.status_code == 201
+    assert len((await db.execute(by_fdc)).all()) == 1
+
+
+async def test_exact_library_match_stays_preselected(api_client, monkeypatch, branded_api):
+    """库里完全对上的(用户常用的通用食材)照旧预选, 品牌商品只作为「新食物」备选, 量不动。"""
+    client, db, user = api_client
+    tofu = await make_ingredient(db, "tofu", name_i18n={"en": "tofu", "zh": "豆腐"})
+    branded_api["responses"]["house foods tofu"] = {"foods": [
+        _food(7, "TOFU, MEDIUM FIRM", "House Foods", kcal=70, package="14 oz/396 g")]}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt({
+        "raw_text": "HOUSE FOODS TOFU MED", "kind": "food", "total_price": 2.79,
+        "brand": "House Foods", "names": {"en": "tofu", "zh": "豆腐"}, "amount": 400, "unit": "g",
+    }))
+    line = (await _upload(client)).json()["lines"][0]
+    assert line["ingredient_id"] == tofu.id and line["confidence"] == "high"
+    assert line["new_ingredient"]["fdc_id"] == "7"
+    assert Decimal(line["amount"]) == 400 and line["prediction"]["source"] == "search"

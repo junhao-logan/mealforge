@@ -23,6 +23,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.ai import client as ai_client
+from app.ai import usda
 from app.ai.models import AiGenerationLog
 from app.ai.prompts import build_ingredient_palette
 from app.ai.receipt_tool import build_receipt_message
@@ -208,10 +209,60 @@ def _names_equal(ing: Ingredient, names: dict[str, str]) -> bool:
     return any(normalize_name(n) in mine for n in names.values())
 
 
+def _package_amount(branded: usda.BrandedMatch, quantity: Decimal | None) -> Decimal | None:
+    """品牌商品的入库量 = 整包净重 × 件数(称重的 / 没写件数的按 1 件)。没有整包净重 → None。"""
+    if not branded.package_grams:
+        return None
+    whole = quantity is not None and quantity >= 1 and quantity == quantity.to_integral_value()
+    count = quantity if whole else 1
+    return (Decimal(str(branded.package_grams)) * count).quantize(Decimal("0.1"))
+
+
+async def _apply_branded(
+    db: AsyncSession, user, out: dict, branded: usda.BrandedMatch, quantity: Decimal | None,
+) -> bool:
+    """品牌库对上了(I28): 之前建过同一商品 → 它排第一、high; 否则给「品牌商品」新食物草稿,
+    没有库里完全对上的食材(high)时预选它(ingredient_id 置空, 前端就预选新食物)、算 medium。
+    库里完全对上的(用户常用的通用食材)保留, 品牌商品作为备选。量按整包净重(克)预填。
+    返回: 预选的是不是品牌商品(记进 prediction.source)。"""
+    names = out.get("names") or {}
+    same = (await db.execute(
+        select(Ingredient).where(
+            Ingredient.nutrition_ref_fdc_id == branded.fdc_id, visible_to(user.id),
+        ).order_by(Ingredient.id).limit(1)
+    )).scalar_one_or_none()
+    amount = _package_amount(branded, quantity)
+    if same is not None:
+        await attach_custom_units(db, user.id, [same])
+        others = [c for c in out["candidates"] if c.id != same.id]
+        out["candidates"] = [same, *others][:MAX_CANDIDATES]
+        out["ingredient_id"], out["confidence"] = same.id, "high"
+        out["new_ingredient"] = None
+    else:
+        zh, en = names.get("zh"), branded.display_name()[:200]
+        out["new_ingredient"] = NewIngredientDraft(
+            name=en,
+            names={"en": en, **({"zh": f"{branded.brand} {zh}"[:200]} if zh else {})},
+            per100g=_per100g(branded.per100g()),
+            fdc_id=branded.fdc_id, brand=branded.brand[:100],
+            package_grams=Decimal(str(branded.package_grams)) if branded.package_grams else None,
+        )
+        if out["confidence"] == "high":
+            return False                    # 库里完全对上的照旧预选; 品牌商品只是备选, 量不动
+        out["ingredient_id"], out["confidence"] = None, "medium"
+    if amount is not None:
+        out["amount"], out["unit"], out["amount_estimated"] = amount, "g", False
+    elif out.get("unit") not in GRAM_UNITS:
+        out["amount"], out["unit"] = None, "g"
+    return True
+
+
 async def _match_food_line(
     db: AsyncSession, user, raw: dict, palette_ids: set[int], language: str | None,
+    branded: usda.BrandedMatch | None = None,
 ) -> dict:
-    """一条食物行 → 候选 / 把握 / 预选的量和单位 / 新食物草稿。"""
+    """一条食物行 → 候选 / 把握 / 预选的量和单位 / 新食物草稿。
+    branded = 这一行在 USDA 品牌库对上的商品(I28, 事先并行查好)。"""
     names = _names(raw.get("names"))
     candidates: list[Ingredient] = []
     confidence = "none"
@@ -268,9 +319,15 @@ async def _match_food_line(
             gram_ok = unit in GRAM_UNITS
             out["amount"], out["unit"] = (amount, unit) if gram_ok else (None, "g")
     out["amount_estimated"] = amount_estimated and out.get("amount") is not None
+    if branded is not None:
+        quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
+        if await _apply_branded(db, user, out, branded, quantity):
+            source = "branded"
     out["prediction"] = LinePrediction(
-        ingredient_id=out.get("ingredient_id"), candidate_ids=[c.id for c in candidates],
-        confidence=confidence, source=source, amount=out.get("amount"), unit=out.get("unit"),
+        ingredient_id=out.get("ingredient_id"),
+        candidate_ids=[c.id for c in out["candidates"]][:MAX_CANDIDATES],
+        confidence=out["confidence"], source=source, amount=out.get("amount"), unit=out.get("unit"),
+        fdc_id=branded.fdc_id if branded is not None else None,
     )
     return out
 
@@ -381,6 +438,22 @@ async def parse_receipt(
     return draft
 
 
+async def _prefetch_branded(raw_lines: list[dict]) -> dict[int, usda.BrandedMatch]:
+    """有牌子的食物行并行查 USDA 品牌库(I28)→ {行下标: 商品}。没对上 / 出错的不在里面。
+    每个查询 3 秒超时 + Redis 缓存 30 天; 兜底模型重读时同样的查询直接命中缓存。"""
+    todo: dict[int, tuple[str, str | None]] = {}
+    for i, raw in enumerate(raw_lines):
+        if raw.get("kind") != "food":
+            continue
+        brand = _text(raw.get("brand"), 100)
+        if brand:
+            todo[i] = (brand, _names(raw.get("names")).get("en"))
+    if not todo:
+        return {}
+    found = await asyncio.gather(*(usda.branded_lookup(b, p) for b, p in todo.values()))
+    return {i: m for i, m in zip(todo, found, strict=True) if m is not None}
+
+
 async def _build_draft(
     db: AsyncSession, user, ti: dict, log: AiGenerationLog, palette_ids: set[int],
     language: str | None, today: date,
@@ -391,8 +464,9 @@ async def _build_draft(
         return None
     purchased_at = _date(ti.get("purchased_at"), today)
     expiry_base = purchased_at or today
+    branded = await _prefetch_branded(raw_lines)
     lines: list[DraftLine] = []
-    for raw in raw_lines:
+    for i, raw in enumerate(raw_lines):
         raw_text = _text(raw.get("raw_text"), 200)
         if not raw_text:
             continue
@@ -406,7 +480,9 @@ async def _build_draft(
             "total_price": _money(raw.get("total_price")),
         }
         if kind == "food":
-            line.update(await _match_food_line(db, user, raw, palette_ids, language))
+            line.update(await _match_food_line(
+                db, user, raw, palette_ids, language, branded.get(i),
+            ))
             location = raw.get("location")
             line["location"] = location if location in LOCATIONS else None
             days = raw.get("shelf_life_days")
@@ -468,7 +544,8 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         i: ln.stock_in.new_ingredient for i, ln in enumerate(data.lines)
         if ln.stock_in is not None and ln.stock_in.new_ingredient is not None
     }
-    order = list(new_lines)
+    # 品牌商品(I28)不查通用库: 营养来自包装营养表(草稿里给的), 按 fdc_id 查重
+    order = [i for i in new_lines if new_lines[i].fdc_id is None]
     matches = await _prefetch_usda(db, user, [
         {"ingredient_id": None, "new_name": new_lines[i].name, "names": new_lines[i].names}
         for i in order
@@ -480,6 +557,19 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         ing = await _dedupe_or_create_ingredient(
             db, user, ni.name, ni.per100g.model_dump() if ni.per100g else None,
             names=ni.names, usda_match=matches.get(k), created=created,
+        )
+        new_ids[i] = ing.id
+    for i, ni in new_lines.items():
+        if ni.fdc_id is None:
+            continue
+        p100 = ni.per100g.model_dump() if ni.per100g else {}
+        match = usda.UsdaMatch(
+            fdc_id=ni.fdc_id, description=ni.name,
+            **{k: (float(v) if v is not None else None) for k, v in p100.items()},
+        )
+        ing = await _dedupe_or_create_ingredient(
+            db, user, ni.name, p100, names=ni.names, usda_match=match, created=created,
+            branded=True,
         )
         new_ids[i] = ing.id
     await _import_usda_portions(db, created)

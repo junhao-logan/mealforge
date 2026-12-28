@@ -33,20 +33,28 @@ class Per100g(BaseModel):
 
 
 class NewIngredientDraft(BaseModel):
-    """清单外的食物: 确认时走 AI 新食材那条路建(先查重, 再 USDA, 最后用 AI 估的营养)。"""
+    """清单外的食物: 确认时走 AI 新食材那条路建(先查重, 再 USDA, 最后用 AI 估的营养)。
+    品牌商品(I28): 带 fdc_id = USDA 品牌库(Branded Foods)里对上的那条记录, per100g 是包装营养表
+    换算的每 100 g; 确认时按 fdc_id 查重(之前建过同一商品就复用), 否则建成 nutrition_source=
+    'usda_branded' 的食材, 不再按名字查重、不再查通用库。"""
     name: str = Field(min_length=1, max_length=200)
     names: dict[str, str] = Field(default_factory=dict)      # {"en": ..., "zh": ...}
     per100g: Per100g | None = None
+    fdc_id: str | None = Field(default=None, max_length=20, pattern=r"^[0-9]+$")
+    brand: str | None = Field(default=None, max_length=100)
+    package_grams: Decimal | None = Field(default=None, gt=0, le=100_000)   # 整包净重, 显示用
 
 
 class LinePrediction(BaseModel):
     """识别时系统猜的答案(I25): 草稿里给出, 确认时前端原样带回, 存进 receipt_lines.prediction。
     只用来算准确率, 不影响入库。source: ai = 模型从清单里挑的; search = 按名字搜到的;
+    branded = USDA 品牌库对上的商品(I28, 这时 ingredient_id 为空, fdc_id 是那条记录)。
     以后加 alias(个人记忆)/ pinned(管理员)/ shared(共享)/ vector(向量)。"""
     ingredient_id: int | None = None
     candidate_ids: list[int] = Field(default_factory=list, max_length=3)
     confidence: Confidence = "none"
-    source: Literal["ai", "search"] | None = None
+    source: Literal["ai", "search", "branded"] | None = None
+    fdc_id: str | None = Field(default=None, max_length=20)
     amount: Decimal | None = Field(default=None, ge=0, le=100_000)
     unit: str | None = Field(default=None, max_length=20)
 
