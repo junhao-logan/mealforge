@@ -5,7 +5,8 @@
   1. primary  —— 食材自带的展示单位(D4: default_unit + grams_per_unit, 如鸡胸 1 piece = 120 g),
                  只有规范单位是 g/ml 时才有。保持旧行为: 原来它就排第一。
   2. canonical —— 规范单位本身(nutrition_basis_unit), 系数 1。
-  3. fixed    —— 固定换算, 写在代码里不进表: g → kg / 斤 / 两, ml → L / 汤匙 / 茶匙。
+  3. fixed    —— 固定换算, 写在代码里不进表: g → kg / 斤 / 两 / lb / oz,
+                 ml → L / 汤匙 / 茶匙 / gal / qt / fl oz。
   4. builtin / custom —— ingredient_units 表: 跟着食材走的(created_by 为空, 含 USDA 导入的份量, E6)
                  和当前用户自己加的; 两者同名时用户自己的优先。
 
@@ -24,9 +25,17 @@ from app.core.errors import AppError
 
 # 固定换算: 规范单位 → {单位: 1 个该单位 = 多少规范单位}。单位值与前端 lib/units.js 一致。
 # 汤匙 / 茶匙只给 ml: 按体积是固定的, 按克(一勺面粉 vs 一勺油)不是。
+# 英美制(小票导入, I25): 美国小票按磅 / 盎司 / 加仑计价, 不认这些就对不上数量。
+# oz 只给 g(重量盎司), 液量盎司单独叫 fl oz 给 ml; 用美制液量(1 gal = 3.785 L)。
 FIXED_CONVERSIONS: dict[str, dict[str, Decimal]] = {
-    "g": {"kg": Decimal("1000"), "斤": Decimal("500"), "两": Decimal("50")},
-    "ml": {"l": Decimal("1000"), "汤匙": Decimal("15"), "茶匙": Decimal("5")},
+    "g": {
+        "kg": Decimal("1000"), "斤": Decimal("500"), "两": Decimal("50"),
+        "lb": Decimal("453.592"), "oz": Decimal("28.3495"),
+    },
+    "ml": {
+        "l": Decimal("1000"), "汤匙": Decimal("15"), "茶匙": Decimal("5"),
+        "gal": Decimal("3785.41"), "qt": Decimal("946.353"), "fl oz": Decimal("29.5735"),
+    },
 }
 
 # 一个用户在一个食材上最多加几个单位(防刷, 正常人用不到)

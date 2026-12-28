@@ -67,6 +67,12 @@ ERROR_CODES: dict[str, str] = {
     "shopping_item.not_found": "采购项不存在; params: id",
     "shopping_item.already_purchased": "采购项已购买",
     "shopping_item.amount_required": "入库项需填实际购买量",
+    # ---- 小票(I25) ----
+    "receipt.not_found": "小票不存在或不是自己的; params: id",
+    "receipt.daily_limit": "24 小时内识别小票次数已达上限(429); params: max",
+    "receipt.file_too_large": "小票文件太大(413); params: max_mb",
+    "receipt.unsupported_file": "不是 JPEG / PNG / WebP / HEIC 图片或 PDF(415)",
+    "receipt.unreadable": "图片不是小票或看不清, 一行都没读出来(422)",
     # ---- 营养 ----
     "nutrition.body_metrics_incomplete": "身体数据不全, 无法计算目标; params: fields",
     "nutrition.goal_not_set": "尚未设置营养目标",

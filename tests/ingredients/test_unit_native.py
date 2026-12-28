@@ -84,7 +84,7 @@ async def test_mass_ingredient_allows_portion_and_grams(api_client):
     db.add(ing)
     await db.flush()
     # 展示单位排第一(旧行为), 克之后是固定换算(E1)
-    assert ing.allowed_units == ["piece", "g", "kg", "斤", "两"]
+    assert ing.allowed_units == ["piece", "g", "kg", "斤", "两", "lb", "oz"]
 
     resp = await client.post("/inventory", json={
         "ingredient_id": ing.id, "input_amount": 2, "input_unit": "piece",

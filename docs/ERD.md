@@ -61,6 +61,12 @@ erDiagram
 
     SHOPPING_LISTS ||--|{ SHOPPING_LIST_ITEMS : contains
     MEAL_PLANS ||--o{ SHOPPING_LISTS : "generates"
+
+    USERS ||--o{ RECEIPTS : owns
+    RECEIPTS ||--|{ RECEIPT_LINES : contains
+    RECEIPTS }o--o| AI_GENERATION_LOGS : "read by"
+    RECEIPT_LINES }o--o| INGREDIENTS : "matched to"
+    RECEIPT_LINES |o--o| INVENTORY_ITEMS : "stocked as"
 ```
 
 ---
@@ -745,6 +751,52 @@ CREATE INDEX idx_ai_logs_cost ON ai_generation_logs(user_id, created_at) WHERE s
 - `prompt_input_hash` partial index 是 LLM 缓存命中的核心：相同输入直接复用历史输出，节省 token
 - 按 `(user_id, created_at)` 索引支持"用户每小时 N 次"限流
 - `prompt_version` 字段独立：支持 A/B 测试不同 prompt
+
+---
+
+### 17. `receipts` / 17a. `receipt_lines`（I25，迁移 `a889401603c9`）
+
+```sql
+CREATE TABLE receipts (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    store_name    VARCHAR(120),
+    purchased_at  DATE,                       -- 小票日期; 入库批次 purchased_at 也用它
+    currency      VARCHAR(3),                 -- ISO 4217
+    subtotal      NUMERIC(10,2),
+    tax           NUMERIC(10,2),
+    total         NUMERIC(10,2),
+    source        VARCHAR(20) NOT NULL CHECK (source IN ('photo','file','manual')),
+    ai_log_id     BIGINT REFERENCES ai_generation_logs(id) ON DELETE SET NULL,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_receipts_user_purchased ON receipts(user_id, purchased_at);
+
+CREATE TABLE receipt_lines (
+    id                 BIGSERIAL PRIMARY KEY,
+    receipt_id         BIGINT NOT NULL REFERENCES receipts(id) ON DELETE CASCADE,
+    position           INTEGER NOT NULL,      -- 小票上的顺序
+    raw_text           VARCHAR(200) NOT NULL, -- 小票原文(以后别名记忆的 key)
+    kind               VARCHAR(20) NOT NULL CHECK (kind IN ('food','non_food','discount','fee')),
+    quantity           NUMERIC(10,3),         -- 件数或称重重量
+    unit_price         NUMERIC(10,2),
+    total_price        NUMERIC(10,2),         -- 折扣为负
+    ingredient_id      BIGINT REFERENCES ingredients(id) ON DELETE SET NULL,
+    inventory_item_id  BIGINT REFERENCES inventory_items(id) ON DELETE SET NULL,
+    prediction         JSONB,                 -- 识别时的预测快照(算准确率), 无外键
+    created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX idx_receipt_lines_receipt ON receipt_lines(receipt_id, position);
+CREATE INDEX idx_receipt_lines_inventory_item ON receipt_lines(inventory_item_id);
+```
+
+**关键设计**：
+
+- **账和库存分开**：小票记「花了多少钱」，非食物 / 折扣 / 费用行也记；只有确认入库的食物行建批次并连 `inventory_item_id`。删小票不动库存，删批次不动账（都是 SET NULL）
+- **以后算成本**：批次单价 = 行金额 / 入库量 → 每顿饭成本（扣的是哪个批次已知）、过期浪费金额；`idx_receipt_lines_inventory_item` 支持从批次反查
+- **原图不存**：识别过程只在 `ai_generation_logs`（kind=`receipt`）留文字
+- **预测快照**：`prediction` = `{ingredient_id, candidate_ids, confidence, source, amount, unit}`，和确认结果对比算命中率；是历史记录所以不加外键
 
 ---
 

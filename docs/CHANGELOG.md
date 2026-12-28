@@ -1154,3 +1154,17 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 新文案 key：`shopping.needApprox`（en + zh）
 - 测试 +5（`tests/shopping/test_list_display_unit.py`）；396 → 401。没有迁移。电脑宽屏和 iPhone 宽度都截图检查过
 - 决策：DECISIONS I24（I21、I22 的「不做」追加说明）
+
+## 2026-12-27 — 小票导入第 1 步：后端（I25）
+
+- 新模块 `app/receipts/`：`models.py`（`receipts` / `receipt_lines`，迁移 `a889401603c9`）、`schemas.py`（草稿 / 确认 / 读取）、`services.py`（限流、匹配、清洗模型输出、对账、确认入库）、`router.py`（`POST /receipts/parse`、`POST /receipts`、`GET /receipts`、`GET /receipts/{id}`、`DELETE /receipts/{id}`；按文件头判断类型）
+- 新增 `app/ai/receipt_tool.py`：`save_receipt` 工具 schema、小票识别 system prompt、美国超市常见缩写词典
+- `app/ai/client.py`：`_call_tool` 支持附件（图片 / PDF）和单独的 token 上限；新增 `generate_receipt_raw`
+- `app/ai/services.py`：`_ingredient_palette` 新参数 `recent_first`（按 `ingredient_last_used` 排前）
+- `app/ingredients/units.py`：固定换算加 lb / oz（g）、gal / qt / fl oz（ml）；前端 `lib/units.js` 加中英文案（磅 / 盎司 / 加仑 / 夸脱 / 液量盎司）
+- 配置：`RECEIPT_MAX_TOKENS`（8192）、`RECEIPT_MAX_UPLOAD_BYTES`（8 MB）、`RECEIPT_DAILY_LIMIT`（20）
+- 新错误码 5 个：`receipt.not_found` / `daily_limit` / `file_too_large` / `unsupported_file` / `unreadable`（en + zh 翻译）
+- 新依赖：`python-multipart`
+- `receipt_lines.prediction`（JSONB）：草稿食物行带预测快照（预选食材、前 3 候选、把握、来源、预填量和单位），确认时原样带回存下，以后算准确率
+- 测试 +12（`tests/receipts/test_receipt_import.py`），3 个固定单位列表的断言补上新单位；401 → 413。两个时区（UTC、America/New_York）都跑过；迁移 upgrade / downgrade / `alembic check` 通过
+- 决策：DECISIONS I25

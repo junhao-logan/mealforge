@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-3.1-flash-lite"
     ai_max_tokens: int = 2048   # 单次生成输出上限(一个菜谱够用)
 
+    # --- 小票导入(I25) ---
+    receipt_max_tokens: int = 8192        # 一张长小票 40+ 行, 结构化输出比菜谱长
+    receipt_max_upload_bytes: int = 8 * 1024 * 1024   # 前端会先压到 ~1600px, 8 MB 很宽裕
+    # 每人 24 小时内最多识别几张(看图比文字贵; 目前 AI 接口没有别的限流)
+    receipt_daily_limit: int = 20
+
     # --- USDA FoodData Central(E2 / D-AI11): AI 新食材按英文名查权威营养 ---
     # 可空: 空 = 功能关闭, 新食材照旧用 AI 估算(测试 / 本地默认)。免费申请: api.data.gov
     usda_api_key: str = ""
