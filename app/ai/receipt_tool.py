@@ -12,6 +12,8 @@
 """
 from __future__ import annotations
 
+from datetime import date
+
 # 美国超市小票的常见缩写(冷启动用, 见 DECISIONS I25): 第一次扫小票时没有任何个人记忆,
 # 靠这份词典 + 模型常识把「KS ORG EGG 24CT」读成「有机鸡蛋 24 个」。零成本, 随时可加。
 RECEIPT_ABBREVIATIONS: dict[str, str] = {
@@ -50,12 +52,20 @@ RECEIPT_ABBREVIATIONS: dict[str, str] = {
     "CRV / DEP / BTL DEP": "bottle deposit (fee, not food)",
     "BAG FEE / BAG": "bag fee (fee, not food)",
     "TPD / INST SV / SAVINGS / CPN": "discount or coupon (negative amount)",
+    "Regular Price $x": "original-price note for the item above, NOT a line and NOT a discount",
+    "Basket Verify": "store control line, usually $0.00 (non_food, still list it)",
 }
 
 RECEIPT_SYSTEM_PROMPT = (
     "你是一个购物小票识别助手。用户会给你一张超市 / 杂货店小票的照片、截图或 PDF。\n"
     "严格约束:\n"
-    "1. 逐行列出小票上的商品, 不要合并或省略; raw_text 照抄小票上的原文。\n"
+    "1. 逐行列出小票上的商品, 不要合并或省略, 金额是 0.00 的行也要列; "
+    "raw_text 照抄商品名那一行的原文。"
+    "部门 / 分类标题(如 GROCERY、Produce/Bulk/Floral、PATIO & OUTDOOR DECOR、Dairy/Deli/Cheese)"
+    "不是商品, 不要列成行; 有的小票把价格印在商品名的上一行或同一行右侧, 按商品对齐价格。\n"
+    "「Regular Price $x」「原价」这类是对上一个商品原价的说明, 不是单独的行, 也不是折扣"
+    "(商品行上的价格已经是实付价); "
+    "只有明确写着折扣 / 优惠券 / savings 且金额为负的才是 discount。\n"
     "2. kind: 能吃能喝的 = food; 日用品等 = non_food; 折扣 / 优惠券 / 会员价 = discount"
     "(total_price 写负数); 押金、袋子费等 = fee。税、小计、合计、找零、支付方式不算行, "
     "写进顶层的 tax / subtotal / total。\n"
@@ -63,13 +73,18 @@ RECEIPT_SYSTEM_PROMPT = (
     "eggs / 鸡蛋); 与【可用食材】清单里是同一种食物时给它的 ingredient_id。\n"
     "4. amount + unit = 这一行实际买到的食物总量: 「EGGS 18CT」买了 2 件 → 36 个; "
     "称重商品(1.37 lb @ 2.99/lb)→ 1.37 lb; 「MILK 1 GAL」→ 1 gal。"
+    "包装商品小票上没写规格时, 如果是常见包装(如 Doritos Party Size ≈ 15.5 oz、"
+    "一盒豆腐 ≈ 14 oz), 估一个净重 / 容量并把 amount_is_estimate 写 true; 完全猜不到就不填。"
     "给了 ingredient_id 时 unit 必须是清单里该食材的单位之一; 否则用 g / kg / lb / oz / "
     "ml / l / gal / qt / fl oz / 个 之一。看不出量就不填 amount。\n"
     "5. 清单里没有的食物行, 估一下每 100 g 的营养(per100g), 给了 ingredient_id 的不用。\n"
     "6. location: 买回来通常放哪(fridge / freezer / pantry); shelf_life_days: 按这个位置"
     "大概能放几天(整数, 看不准就不填)。\n"
-    "7. 图片不是购物小票、或者完全看不清时, is_receipt 写 false, lines 给空数组。\n"
-    "8. 必须调用 save_receipt 工具返回结果, 不要用自然语言回复。"
+    "7. purchased_at: 两位数年份(12/24/26)按【今天】所在的年代理解(= 2026), "
+    "购买日期不会晚于今天; 小票上没印日期就不填, 不要用今天代替。"
+    "小票上印了商品件数(如 Total # Items Sold 7)时写进 items_sold。\n"
+    "8. 图片不是购物小票、或者完全看不清时, is_receipt 写 false, lines 给空数组。\n"
+    "9. 必须调用 save_receipt 工具返回结果, 不要用自然语言回复。"
 )
 
 _NUM = {"type": "number"}
@@ -95,6 +110,9 @@ RECEIPT_LINE_SCHEMA = {
             "description": "仅食物行: 与【可用食材】清单里同一种食物时给它的 id",
         },
         "amount": {"type": "number", "description": "仅食物行: 实际买到的食物总量"},
+        "amount_is_estimate": {
+            "type": "boolean", "description": "amount 是按常见包装规格估的(小票上没写)",
+        },
         "unit": {"type": "string", "description": "amount 的单位(见规则 4)"},
         "per100g": {
             "type": "object",
@@ -122,6 +140,9 @@ SAVE_RECEIPT_TOOL = {
             "subtotal": _NUM,
             "tax": _NUM,
             "total": _NUM,
+            "items_sold": {
+                "type": "integer", "description": "小票上印的商品件数(如 Items Sold 7); 没印就不填",
+            },
             "lines": {"type": "array", "items": RECEIPT_LINE_SCHEMA},
         },
         "required": ["is_receipt", "lines"],
@@ -129,11 +150,16 @@ SAVE_RECEIPT_TOOL = {
 }
 
 
-def build_receipt_message(palette_text: str, language: str | None = None) -> str:
-    """小票识别的文字部分(图片另外附上)。palette_text = build_ingredient_palette 的输出。"""
+def build_receipt_message(
+    palette_text: str, language: str | None = None, *, today: date | None = None,
+) -> str:
+    """小票识别的文字部分(图片另外附上)。palette_text = build_ingredient_palette 的输出。
+    today: 用户的「今天」—— 两位数年份(12/24/26)靠它判断年代(I26: 实测曾读成 2024 / 2020)。"""
     abbreviations = "\n".join(f"- {k}: {v}" for k, v in RECEIPT_ABBREVIATIONS.items())
-    parts = [
-        "请识别附上的购物小票。",
+    parts = ["请识别附上的购物小票。"]
+    if today is not None:
+        parts.append(f"【今天】: {today.isoformat()}")
+    parts += [
         "【可用食材】(用户自己的和内置的食材, 同一种食物请用这里的 ingredient_id):\n"
         + (palette_text or "(暂无)"),
         "【常见小票缩写】:\n" + abbreviations,

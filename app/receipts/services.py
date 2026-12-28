@@ -14,6 +14,7 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
@@ -34,13 +35,9 @@ from app.ai.services import (
 from app.core.config import get_settings
 from app.core.errors import AppError
 from app.ingredients.access import (
-    FUZZY_THRESHOLD,
-    fuzzy_eligible,
     name_contains,
     name_match_rank,
-    name_similar,
     normalize_name,
-    similarity_distance,
     translated_name_equals,
     visible_to,
 )
@@ -60,8 +57,11 @@ from app.receipts.schemas import (
 )
 
 AI_LOG_KIND = "receipt"
+FALLBACK_LOG_KIND = "receipt_fallback"     # 系统自己决定的重读, 不算用户的次数
+RETRY_DELAY_SECONDS = 1.0
 MAX_CANDIDATES = 3
 MAX_SHELF_LIFE_DAYS = 3650
+MAX_RECEIPT_AGE_DAYS = 366
 RECONCILE_TOLERANCE = Decimal("0.05")     # 各行加税与合计差几分钱(四舍五入)不算对不上
 # 新食物都是克本位(AI 新食材那条路), 只能预填按重量的单位
 GRAM_UNITS = {"g", *FIXED_CONVERSIONS["g"]}
@@ -92,14 +92,17 @@ def _money(v) -> Decimal | None:
 
 
 def _date(v, today: date) -> date | None:
-    """小票日期: 合法且不晚于明天(时区差)才用; 读成未来日期多半是读错了。"""
+    """小票日期: 合法、不晚于明天(时区差)、不早于一年前才用。
+    未来日期多半是读错了; 两位数年份「12/24/26」实测被读成过 2024 / 2020(I26),
+    一年多以前的小票几乎不会有人拿来扫, 当作读错留空让用户填。"""
     if not isinstance(v, str):
         return None
     try:
         d = date.fromisoformat(v.strip()[:10])
     except ValueError:
         return None
-    return d if d <= today + timedelta(days=1) else None
+    earliest = today - timedelta(days=MAX_RECEIPT_AGE_DAYS)
+    return d if earliest <= d <= today + timedelta(days=1) else None
 
 
 def _text(v, max_len: int) -> str | None:
@@ -171,7 +174,10 @@ def _search_terms(names: dict[str, str]) -> list[str]:
 async def _search_candidates(
     db: AsyncSession, user, names: dict[str, str]
 ) -> tuple[list[Ingredient], str]:
-    """按通用名到食材库里找 → (最多 3 个候选, 把握)。完全相同 high > 包含 medium > 相近 low。"""
+    """按通用名到食材库里找 → (最多 3 个候选, 把握)。完全相同 high > 包含 medium。
+
+    不用拼写容错(I26): 搜索框的容错是给用户打错字用的; 这里的名字是模型给的, 本来就拼对了,
+    容错只会制造误判 —— 实测 beer 被配成 beef(牛肉末)。「low」档留给以后的向量匹配。"""
     terms = _search_terms(names)
     if not terms:
         return [], "none"
@@ -194,18 +200,6 @@ async def _search_candidates(
     if contains:
         return contains, "medium"
 
-    fuzzy_terms = [t for t in terms if fuzzy_eligible(t)]
-    if fuzzy_terms:
-        await db.execute(select(func.set_config(
-            "pg_trgm.word_similarity_threshold", str(FUZZY_THRESHOLD), True   # 仅本事务
-        )))
-        fuzzy = list((await db.execute(
-            base.where(or_(*(name_similar(t) for t in fuzzy_terms)))
-            .order_by(similarity_distance(fuzzy_terms[0]), Ingredient.id)
-            .limit(MAX_CANDIDATES)
-        )).scalars().all())
-        if fuzzy:
-            return fuzzy, "low"
     return [], "none"
 
 
@@ -246,11 +240,15 @@ async def _match_food_line(
     unit = _text(raw.get("unit"), 20)
     if unit and unit.lower() in GRAM_UNITS | {"ml", *FIXED_CONVERSIONS["ml"]}:
         unit = unit.lower()                   # LB → lb
+    if raw.get("amount_is_estimate") is True and unit in ("g", "ml") and amount and amount < 10:
+        # 实测(I26): 小模型猜不出规格时会填「1 g」凑数; 不到 10 克 / 毫升的包装估算不可信
+        amount = None
 
     source = None
     if candidates:
         source = "ai" if candidates[0].id == ai_id else "search"
     out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
+    amount_estimated = bool(amount) and raw.get("amount_is_estimate") is True
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id
@@ -269,11 +267,28 @@ async def _match_food_line(
         if not candidates:
             gram_ok = unit in GRAM_UNITS
             out["amount"], out["unit"] = (amount, unit) if gram_ok else (None, "g")
+    out["amount_estimated"] = amount_estimated and out.get("amount") is not None
     out["prediction"] = LinePrediction(
         ingredient_id=out.get("ingredient_id"), candidate_ids=[c.id for c in candidates],
         confidence=confidence, source=source, amount=out.get("amount"), unit=out.get("unit"),
     )
     return out
+
+
+def _items_match(lines: list[DraftLine], items_sold) -> bool | None:
+    """件数核对(I26): 小票印了「Items Sold N」时, 商品行(食物 + 非食物)要对得上。
+    补对账的漏洞: 价格整体错位一行时各行加起来仍等于合计(实测 Target 小票), 但行数会多一行。
+    各店算法不一: 有的按行数, 有的按件数(2 @ 4.99 算 2), 两种口径任一对上就算对上。
+    件数只认整数且 ≥ 1 的(称重商品算 1); 模型有时把「6 罐一箱」写成件数 6, 所以行数口径不能少。
+    没印件数 → None(没法核对)。"""
+    if not isinstance(items_sold, int) or isinstance(items_sold, bool) or items_sold <= 0:
+        return None
+    goods = [ln for ln in lines if ln.kind in ("food", "non_food")]
+    by_quantity = sum(
+        int(q) if (q := ln.quantity) is not None and q >= 1 and q == q.to_integral_value() else 1
+        for ln in goods
+    )
+    return items_sold in (len(goods), by_quantity)
 
 
 def _reconcile(lines: list[DraftLine], tax, total) -> tuple[Decimal | None, bool | None]:
@@ -289,32 +304,30 @@ def _reconcile(lines: list[DraftLine], tax, total) -> tuple[Decimal | None, bool
 
 # ── 1. 识别 ──
 
-async def parse_receipt(
-    db: AsyncSession, user, data: bytes, mime_type: str,
-    *, language: str | None, today: date,
-) -> ReceiptDraft:
-    await _check_daily_limit(db, user)
-    palette = await _ingredient_palette(db, user.id, language=language, recent_first=True)
-    palette_ids = {p["id"] for p in palette}
-    prompt = build_receipt_message(build_ingredient_palette(palette), language)
+async def _read(
+    db: AsyncSession, user, prompt: str, data: bytes, mime_type: str,
+    *, model: str, kind: str,
+) -> tuple[dict, AiGenerationLog]:
+    """调一次模型读小票 + 记一条日志(成功失败都记)。供应商临时出错(503 等)稍等重试一次。"""
     logged_prompt = f"{prompt}\n\n[attachment: {mime_type}, {len(data)} bytes, not stored]"
-    model = get_settings().gemini_model
-
-    try:
-        result = await ai_client.generate_receipt_raw(prompt, data, mime_type)
-    except ai_client.AiError as e:
-        db.add(AiGenerationLog(
-            user_id=user.id, kind=AI_LOG_KIND, status="failed", model=model,
-            prompt=logged_prompt, error_message=str(e),
-        ))
-        await db.commit()
-        raise ReceiptAiError(str(e)) from e
-
+    for attempt in range(2):
+        try:
+            result = await ai_client.generate_receipt_raw(prompt, data, mime_type, model=model)
+            break
+        except ai_client.AiError as e:
+            if e.retryable and attempt == 0:
+                await asyncio.sleep(RETRY_DELAY_SECONDS)
+                continue
+            db.add(AiGenerationLog(
+                user_id=user.id, kind=kind, status="failed", model=model,
+                prompt=logged_prompt, error_message=str(e),
+            ))
+            await db.commit()
+            raise ReceiptAiError(str(e)) from e
     ti = result.tool_input
-    raw_lines = [ln for ln in (ti.get("lines") or []) if isinstance(ln, dict)][:MAX_LINES]
-    readable = ti.get("is_receipt") is not False and bool(raw_lines)
+    readable = ti.get("is_receipt") is not False and bool(_raw_lines(ti))
     log = AiGenerationLog(
-        user_id=user.id, kind=AI_LOG_KIND, status="success" if readable else "failed",
+        user_id=user.id, kind=kind, status="success" if readable else "failed",
         model=model, prompt=logged_prompt,
         raw_response=json.dumps(ti, ensure_ascii=False, default=str),
         input_tokens=result.input_tokens, output_tokens=result.output_tokens,
@@ -322,9 +335,60 @@ async def parse_receipt(
     )
     db.add(log)
     await db.commit()
-    if not readable:
-        raise AppError(422, "receipt.unreadable", "No receipt lines could be read from the file")
+    return ti, log
 
+
+def _raw_lines(ti: dict) -> list[dict]:
+    return [ln for ln in (ti.get("lines") or []) if isinstance(ln, dict)][:MAX_LINES]
+
+
+def _suspicious(draft: ReceiptDraft | None) -> bool:
+    """读出来的东西对不上: 没读出行、对账不平, 或件数不符 → 值得换更强的模型再读一次。"""
+    return draft is None or draft.reconciled is False or draft.items_match is False
+
+
+async def parse_receipt(
+    db: AsyncSession, user, data: bytes, mime_type: str,
+    *, language: str | None, today: date,
+) -> ReceiptDraft:
+    """读小票 → 草稿。先用主模型(便宜、2-3 秒); 读出来对不上账或件数时,
+    用 RECEIPT_FALLBACK_MODEL 再读一次(I26), 取更可信的那份。兜底调用记成
+    kind=receipt_fallback, 不占用户每天的次数(是系统自己决定重读的)。"""
+    await _check_daily_limit(db, user)
+    palette = await _ingredient_palette(db, user.id, language=language, recent_first=True)
+    palette_ids = {p["id"] for p in palette}
+    prompt = build_receipt_message(build_ingredient_palette(palette), language, today=today)
+    settings = get_settings()
+
+    ti, log = await _read(
+        db, user, prompt, data, mime_type, model=settings.gemini_model, kind=AI_LOG_KIND,
+    )
+    draft = await _build_draft(db, user, ti, log, palette_ids, language, today)
+
+    fallback = settings.receipt_fallback_model
+    if fallback and fallback != settings.gemini_model and _suspicious(draft):
+        try:
+            ti2, log2 = await _read(
+                db, user, prompt, data, mime_type, model=fallback, kind=FALLBACK_LOG_KIND,
+            )
+            draft2 = await _build_draft(db, user, ti2, log2, palette_ids, language, today)
+        except ReceiptAiError:
+            draft2 = None           # 兜底失败就用主模型的结果, 不让用户白等
+        if draft2 is not None and (draft is None or not _suspicious(draft2)):
+            draft = draft2
+    if draft is None:
+        raise AppError(422, "receipt.unreadable", "No receipt lines could be read from the file")
+    return draft
+
+
+async def _build_draft(
+    db: AsyncSession, user, ti: dict, log: AiGenerationLog, palette_ids: set[int],
+    language: str | None, today: date,
+) -> ReceiptDraft | None:
+    """模型输出 → 草稿(清洗 + 匹配 + 对账 + 件数核对)。一行都没读出来 → None。"""
+    raw_lines = _raw_lines(ti)
+    if ti.get("is_receipt") is False or not raw_lines:
+        return None
     purchased_at = _date(ti.get("purchased_at"), today)
     expiry_base = purchased_at or today
     lines: list[DraftLine] = []
@@ -352,10 +416,13 @@ async def parse_receipt(
                 line["expires_estimated"] = True
         lines.append(DraftLine.model_validate(line))
     if not lines:
-        raise AppError(422, "receipt.unreadable", "No receipt lines could be read from the file")
+        return None
 
     tax, total = _money(ti.get("tax")), _money(ti.get("total"))
     lines_total, reconciled = _reconcile(lines, tax, total)
+    items_sold = ti.get("items_sold")
+    if not isinstance(items_sold, int) or isinstance(items_sold, bool):
+        items_sold = None
     currency = _text(ti.get("currency"), 3)
     if not (currency and currency.isalpha() and len(currency) == 3):
         currency = None
@@ -365,7 +432,9 @@ async def parse_receipt(
         currency=currency.upper() if currency else None,
         subtotal=_money(ti.get("subtotal")), tax=tax, total=total,
         lines=lines, lines_total=lines_total, reconciled=reconciled,
-        ai_log_id=log.id,
+        items_sold=items_sold if items_sold and items_sold > 0 else None,
+        items_match=_items_match(lines, items_sold),
+        model=log.model, ai_log_id=log.id,
     )
 
 

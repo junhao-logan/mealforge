@@ -68,6 +68,7 @@ class DraftLine(BaseModel):
     unit: str | None = None
     new_ingredient: NewIngredientDraft | None = None   # 没对上时「建成新食物」用
     location: Location | None = None
+    amount_estimated: bool = False            # 量是按常见包装规格估的(I26), 前端标「估算」
     expires_at: date | None = None            # 购买日 + AI 估的天数
     expires_estimated: bool = False           # 前端标「估算」
     prediction: LinePrediction | None = None  # 食物行才有; 确认时原样带回
@@ -84,6 +85,10 @@ class ReceiptDraft(BaseModel):
     # 对账: 各行金额 + 税 应等于合计; 对不上时前端提示检查(也是识别准确率的一个指标)
     lines_total: Decimal | None = None
     reconciled: bool | None = None            # None = 小票上没读出合计, 没法对
+    # 件数核对(I26): 小票印了「Items Sold N」时, 商品行数要对上; None = 没印, 没法对
+    items_sold: int | None = None
+    items_match: bool | None = None
+    model: str | None = None                  # 最终用的哪个模型(主模型 / 兜底模型)
     ai_log_id: int
 
 

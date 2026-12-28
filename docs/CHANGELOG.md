@@ -1168,3 +1168,15 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `receipt_lines.prediction`（JSONB）：草稿食物行带预测快照（预选食材、前 3 候选、把握、来源、预填量和单位），确认时原样带回存下，以后算准确率
 - 测试 +12（`tests/receipts/test_receipt_import.py`），3 个固定单位列表的断言补上新单位；401 → 413。两个时区（UTC、America/New_York）都跑过；迁移 upgrade / downgrade / `alembic check` 通过
 - 决策：DECISIONS I25
+
+## 2026-12-28 — 小票识别实测修正（I26）
+
+- 实测：3 张真实小票 × 4 个模型（3.1 Flash-Lite / 3 Flash Preview / 3.5 Flash / 3.5 Flash-Lite），结果写进 `docs/BENCHMARKS.md`「小票识别准确率」
+- `app/ai/receipt_tool.py`：提示词加分类标题、原价行、价格错行、$0 行、两位数年份、没印日期留空、件数、包装规格估算；schema 加 `items_sold`、`amount_is_estimate`；`build_receipt_message` 带「今天」；缩写词典加 Regular Price / Basket Verify
+- `app/ai/client.py`：`AiError.retryable`（5xx）；`_call_tool` / `generate_receipt_raw` 可指定模型
+- `app/receipts/services.py`：拆成 `_read`（调用 + 日志 + 503 重试一次）和 `_build_draft`；对不上时用兜底模型重读（`receipt_fallback` 日志不计入每日次数）；日期早于一年前留空；件数核对（行数或件数）；去掉拼写容错；过滤 < 10 g 的规格估算
+- 草稿新增 `items_sold`、`items_match`、`model`、每行 `amount_estimated`
+- 配置：`RECEIPT_FALLBACK_MODEL`（默认 `gemini-3-flash-preview`，留空关闭）
+- 测试 +6（`tests/receipts/test_receipt_import.py`，原拼写容错测试改为「不容错」）；413 → 419。两个时区都跑过。没有迁移
+- 决策：DECISIONS I26
+
