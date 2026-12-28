@@ -639,6 +639,8 @@
 - **没验证的**：开发容器连不上 USDA，品牌库的返回格式按官方示例写（`brandOwner` / `brandName` / `packageWeight` / `foodNutrients[].nutrientId+value`），测试全用模拟数据；要等上线后用真小票看命中率。店铺自有牌子（First Street 等）、亚洲商品品牌库里多半没有。
 - **以后**：扫条形码（品牌库有 `gtinUpc`，比按名字准得多）；Open Food Facts 补亚洲商品。
 - **修订（上线后实测，2026-12-28）**：线上诊断（`app/ops/check_branded`）显示 3.1 Flash-Lite **一个 brand 都没给**（可选字段 + 规则 3 里「去掉品牌」互相打架）。改成 `brand` 必填（没有牌子写空字符串）、规则里举了几个牌子的正式写法；本地用 3 张真小票重跑，Tastee Choice / Alexia / Doritos / House Foods / SeaPak / NongShim / Krusteaz 等都给出了牌子，散装蔬菜和非食物为空，耗时和费用不变（输入多约 130 token）。
+- **修订 2（线上搜索实测，2026-12-28）**：USDA 搜索按商品名排序、几乎不看牌子 —— 「alexia sweet potato waffle fries」前 50 条只有 2 条 Alexia（满屏 Kroger 薯条）。试了 5 种写法，**牌子每个词前加 `+`（必须包含）**能把结果限定在这个牌子（Alexia 共 70 条、Tastee Choice 39 条），改用这个，一次取 50 条。挑选规则收紧：商品名的词至少 **60%** 出现在描述里（Tastee Choice「jumbo breaded shrimp」对「SHRIMP FRIED RICE」只有 1/3，之前会误配成炒饭）。商品名去掉开头重复的牌子、末尾规格（「, 24 OZ」）和重复段。整包净重认「ONZ」。缓存前缀换成 v2，旧结果作废。
+- **USDA key 改放请求头 `X-Api-Key`**：之前放在 URL 里，httpx 报错信息带完整 URL，实验脚本在公开仓库的 Actions 日志里打出过一次（几分钟后已删日志，建议换 key）。
 
 ---
 

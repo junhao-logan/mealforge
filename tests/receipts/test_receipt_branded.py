@@ -96,6 +96,30 @@ async def test_parse_branded_needs_brand_and_picks_closest_product():
     assert usda.parse_branded(payload, "Alexia", "onion rings") is None
 
 
+async def test_parse_branded_needs_most_product_words():
+    """实测: Tastee Choice「jumbo breaded shrimp」只对上「SHRIMP FRIED RICE」1/3 → 不要;
+    Alexia 薯条对上 Sweet Potato Bisque Soup 2/4 → 不要。"""
+    rice = {"foods": [_food(5, "TASTEE CHOICE SHRIMP FRIED RICE, 24 OZ", "Tastee Choice")]}
+    assert usda.parse_branded(rice, "Tastee Choice", "jumbo breaded shrimp") is None
+    soup = {"foods": [_food(6, "ALEXIA Sweet Potato Bisque Soup, 17 OZ", "Alexia")]}
+    assert usda.parse_branded(soup, "Alexia", "sweet potato waffle fries") is None
+    tofu = {"foods": [_food(7, "MEDIUM FIRM TOFU", "House Foods", package="14 oz/396 g")]}
+    assert usda.parse_branded(tofu, "House Foods", "tofu medium").fdc_id == "7"
+
+
+async def test_display_name_and_query():
+    chips = usda.BrandedMatch("1", "DORITOS, TORTILLA CHIPS, NACHO CHEESE, NACHO CHEESE",
+                              "Doritos", 500, 7, 60, 26)
+    assert chips.display_name() == "Doritos Tortilla chips, nacho cheese"
+    rice = usda.BrandedMatch("2", "TASTEE CHOICE SHRIMP FRIED RICE, 24 OZ", "Tastee Choice",
+                             91, 3, 15, 2)
+    assert rice.display_name() == "Tastee Choice Shrimp fried rice"
+    assert usda.branded_query("Tastee Choice", "Jumbo Breaded Shrimp") == \
+        "+tastee +choice jumbo breaded shrimp"
+    assert usda.branded_query("Trader Joe's", "dried mango") == "+trader +joes dried mango"
+    assert usda.package_grams("17 ONZ") == 481.9
+
+
 async def test_parse_branded_skips_records_without_calories():
     food = _food(9, "NACHO CHEESE TORTILLA CHIPS", "Doritos")
     food["foodNutrients"] = [{"nutrientId": 1003, "value": 6}]
@@ -110,14 +134,14 @@ async def test_package_grams():
 
 
 async def test_branded_lookup_caches_hits_and_misses(branded_api):
-    branded_api["responses"]["alexia sweet potato waffle fries"] = {"foods": [
+    branded_api["responses"]["+alexia sweet potato waffle fries"] = {"foods": [
         _food(2, "SWEET POTATO WAFFLE FRIES", "Alexia", package="567 g")]}
     a = await usda.branded_lookup("Alexia", "sweet potato waffle fries")
     b = await usda.branded_lookup("Alexia", "sweet potato waffle fries")
     assert a == b and a.fdc_id == "2"
     assert await usda.branded_lookup("Nobody", "thing") is None
     assert await usda.branded_lookup("Nobody", "thing") is None
-    assert branded_api["calls"] == ["alexia sweet potato waffle fries", "nobody thing"]
+    assert branded_api["calls"] == ["+alexia sweet potato waffle fries", "+nobody thing"]
     assert await usda.branded_lookup(None, "thing") is None         # 没牌子不查
 
 
@@ -129,7 +153,7 @@ async def test_parse_offers_branded_product_and_confirm_creates_it(
     client, db, user = api_client
     potato = await make_ingredient(
         db, "sweet potato", name_i18n={"en": "sweet potato", "zh": "红薯"})
-    branded_api["responses"]["alexia sweet potato waffle fries"] = {"foods": [
+    branded_api["responses"]["+alexia sweet potato waffle fries"] = {"foods": [
         _food(2, "SWEET POTATO WAFFLE FRIES", "Alexia", kcal=150, package="20 oz/567 g")]}
     monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
         # 有牌子: 品牌库对上 → 预选品牌商品(ingredient_id 空 + new_ingredient 带 fdc_id), 量 = 2 包
@@ -189,7 +213,7 @@ async def test_exact_library_match_stays_preselected(api_client, monkeypatch, br
     """库里完全对上的(用户常用的通用食材)照旧预选, 品牌商品只作为「新食物」备选, 量不动。"""
     client, db, user = api_client
     tofu = await make_ingredient(db, "tofu", name_i18n={"en": "tofu", "zh": "豆腐"})
-    branded_api["responses"]["house foods tofu"] = {"foods": [
+    branded_api["responses"]["+house +foods tofu"] = {"foods": [
         _food(7, "TOFU, MEDIUM FIRM", "House Foods", kcal=70, package="14 oz/396 g")]}
     monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt({
         "raw_text": "HOUSE FOODS TOFU MED", "kind": "food", "total_price": 2.79,
@@ -199,3 +223,22 @@ async def test_exact_library_match_stays_preselected(api_client, monkeypatch, br
     assert line["ingredient_id"] == tofu.id and line["confidence"] == "high"
     assert line["new_ingredient"]["fdc_id"] == "7"
     assert Decimal(line["amount"]) == 400 and line["prediction"]["source"] == "search"
+
+
+async def test_usda_key_goes_in_header_not_url(monkeypatch):
+    """key 不能出现在 URL 里: httpx 报错信息带完整 URL, 会把 key 打进日志。"""
+    import httpx
+
+    monkeypatch.setattr(get_settings(), "usda_api_key", "secret-key")
+    seen = []
+
+    def handler(request):
+        seen.append(request)
+        return httpx.Response(503, request=request)
+    real = httpx.AsyncClient
+    monkeypatch.setattr(usda.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    with pytest.raises(httpx.HTTPStatusError) as err:
+        await usda._search_branded("+alexia fries")
+    assert seen[0].headers["X-Api-Key"] == "secret-key"
+    assert "secret-key" not in str(seen[0].url) and "secret-key" not in str(err.value)
