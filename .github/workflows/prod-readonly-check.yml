@@ -12,6 +12,7 @@ on:
         options:
           - check_hardening
           - check_seed_names
+          - check_branded
 
 permissions:
   contents: read
