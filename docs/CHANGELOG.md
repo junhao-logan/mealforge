@@ -1228,3 +1228,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 删掉一次性实验脚本 `app/ops/probe_branded_query.py`（及工作流选项）
 - 测试 +3；425 → 428，两个时区都跑过
 
+
+## 2026-12-28 — 品牌库诊断只搜固定样例
+
+- `app/ops/check_branded.py`：不再读数据库里的小票识别记录（仓库公开，Actions 日志谁都能看），只搜固定的公开样例商品；查询改用 `branded_query`；报错只打印错误类型
