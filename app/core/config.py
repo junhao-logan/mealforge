@@ -59,6 +59,11 @@ class Settings(BaseSettings):
     receipt_max_upload_bytes: int = 8 * 1024 * 1024   # 前端会先压到 ~1600px, 8 MB 很宽裕
     # 每人 24 小时内最多识别几张(看图比文字贵; 目前 AI 接口没有别的限流)
     receipt_daily_limit: int = 20
+    # 主模型读出来对不上账(各行 + 税 ≠ 合计)或件数对不上时, 用更强的模型再读一次(I26)。
+    # 2026-12-28 实测 3 张小票: 3 Flash 价格全对, 8-22 秒, 约 $0.02 / 张;
+    # 3.5 Flash 更准但要 1-2 分钟。
+    # 留空 = 不兜底。
+    receipt_fallback_model: str = "gemini-3-flash-preview"
 
     # --- USDA FoodData Central(E2 / D-AI11): AI 新食材按英文名查权威营养 ---
     # 可空: 空 = 功能关闭, 新食材照旧用 AI 估算(测试 / 本地默认)。免费申请: api.data.gov

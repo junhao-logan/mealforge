@@ -23,9 +23,9 @@ PDF = b"%PDF-1.7\n" + b"\x00" * 64
 
 
 def _fake(tool_input, calls=None):
-    async def fake(prompt, data, mime_type):
+    async def fake(prompt, data, mime_type, model=None):
         if calls is not None:
-            calls.append((prompt, data, mime_type))
+            calls.append((prompt, data, mime_type, model))
         return AiResult(tool_input=tool_input, input_tokens=1500, output_tokens=700)
     return fake
 
@@ -117,7 +117,9 @@ async def test_parse_matches_lines_and_fills_draft(api_client, monkeypatch):
     assert Decimal(d["lines_total"]) == Decimal("13.47") and d["reconciled"] is True
 
     # 原图发给了模型, prompt 里有清单(带 id)和缩写词典; 日志只记文字
-    prompt, data, mime = calls[0]
+    prompt, data, mime, model = calls[0]
+    assert len(calls) == 1 and model == get_settings().gemini_model   # 对得上账, 不兜底
+    assert f"【今天】: {today}" in prompt
     assert data == JPEG and mime == "image/jpeg"
     assert f"ingredient_id={chicken.id}" in prompt and "Kirkland" in prompt
     log = await db.get(AiGenerationLog, d["ai_log_id"])
@@ -144,16 +146,17 @@ async def test_parse_drops_unknown_id_and_bad_unit(api_client, monkeypatch):
     assert d["reconciled"] is False                         # 4 ≠ 99
 
 
-async def test_parse_fuzzy_match_is_low_and_offers_new_food(api_client, monkeypatch):
+async def test_parse_no_fuzzy_match(api_client, monkeypatch):
+    """模型给的名字不做拼写容错(I26): 实测 beer 被配成 beef。没对上 → none + 新食物草稿。"""
     client, db, user = api_client
-    await _seed(db, user)
+    await make_ingredient(db, "beef", name_i18n={"en": "beef", "zh": "牛肉"})
     monkeypatch.setattr(ai_client, "generate_receipt_raw", _fake({
         "is_receipt": True,
-        "lines": [{"raw_text": "CHIKEN BRST", "kind": "food", "names": {"en": "chickn breast"}}],
+        "lines": [{"raw_text": "BUDWEISER CANS", "kind": "food", "names": {"en": "beer"}}],
     }))
     ln = (await _upload(client)).json()["lines"][0]
-    assert ln["confidence"] == "low" and ln["candidates"][0]["name"] == "chicken breast"
-    assert ln["new_ingredient"]["name"] == "chickn breast"
+    assert ln["confidence"] == "none" and ln["candidates"] == []
+    assert ln["new_ingredient"]["name"] == "beer"
 
 
 async def test_parse_not_a_receipt_422_and_logged(api_client, monkeypatch):
@@ -170,8 +173,8 @@ async def test_parse_not_a_receipt_422_and_logged(api_client, monkeypatch):
 async def test_parse_ai_failure_502(api_client, monkeypatch):
     client, db, user = api_client
 
-    async def boom(prompt, data, mime_type):
-        raise AiError("timeout")
+    async def boom(prompt, data, mime_type, model=None):
+        raise AiError("bad key")                 # 不可重试的错误: 只调一次
     monkeypatch.setattr(ai_client, "generate_receipt_raw", boom)
     resp = await _upload(client, data=PDF, name="r.pdf", ctype="application/pdf")
     assert resp.status_code == 502 and error_code(resp) == "ai.unavailable"
@@ -326,3 +329,127 @@ async def test_receipts_are_private_and_delete_keeps_stock(api_client):
     assert (await client.delete(f"/receipts/{r['id']}")).status_code == 204
     assert await db.get(Receipt, r["id"]) is None
     assert (await db.get(InventoryItem, item_id)) is not None   # 东西还在冰箱里
+
+
+# ── I26: 实测后的修正(日期、件数核对、包装估算、重试、兜底模型) ──
+
+async def test_parse_date_sanity_estimate_and_items_count(api_client, monkeypatch):
+    client, db, user = api_client
+    today = utc_today()
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _fake({
+        "is_receipt": True, "purchased_at": str(today.replace(year=today.year - 2)),
+        "total": 10.98, "items_sold": 3,
+        "lines": [
+            {"raw_text": "DORITOS PARTY SIZE", "kind": "food", "quantity": 2, "total_price": 9.98,
+             "names": {"en": "tortilla chips"}, "amount": 31, "unit": "oz",
+             "amount_is_estimate": True},
+            {"raw_text": "BASKET VERIFY", "kind": "non_food", "total_price": 0},
+            {"raw_text": "CRV", "kind": "fee", "total_price": 1.00},
+        ],
+    }))
+    d = (await _upload(client)).json()
+    assert d["purchased_at"] is None                     # 两年前: 多半是两位数年份读错了
+    chips = d["lines"][0]
+    assert chips["amount_estimated"] is True and chips["unit"] == "oz"
+    # 2 件 + 1 行 basket verify = 3, 押金不算件数
+    assert d["items_sold"] == 3 and d["items_match"] is True and d["reconciled"] is True
+
+
+async def test_parse_falls_back_when_numbers_dont_add_up(api_client, monkeypatch):
+    """主模型读出来件数对不上(价格错位一行, 对账却碰巧平了)→ 换兜底模型再读, 用它的结果。
+    兜底那次记 receipt_fallback, 不占用户每天的次数。"""
+    client, db, user = api_client
+    calls = []
+    shifted = {   # 把分类标题当成了商品: 4 行, 小票印的是 3 件
+        "is_receipt": True, "total": 14.32, "tax": 1.13, "items_sold": 3,
+        "lines": [
+            {"raw_text": "KRUSTEAZ", "kind": "food", "total_price": 3.19},
+            {"raw_text": "PATIO & OUTDOOR DECOR", "kind": "non_food", "total_price": 5},
+            {"raw_text": "FRSHFLRL GLG", "kind": "non_food", "total_price": 5},
+            {"raw_text": "GLG Stock", "kind": "non_food", "total_price": 0},
+        ],
+    }
+    right = {**shifted, "lines": [shifted["lines"][0],
+             {"raw_text": "FRSHFLRL GLG", "kind": "non_food", "total_price": 5},
+             {"raw_text": "GLG Stock", "kind": "non_food", "total_price": 5}]}
+
+    async def fake(prompt, data, mime_type, model=None):
+        calls.append(model)
+        ti = right if model == "fallback-model" else shifted
+        return AiResult(tool_input=ti, input_tokens=10, output_tokens=10)
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", fake)
+    monkeypatch.setattr(get_settings(), "receipt_fallback_model", "fallback-model")
+
+    d = (await _upload(client)).json()
+    assert calls == [get_settings().gemini_model, "fallback-model"]
+    assert d["model"] == "fallback-model" and d["items_match"] is True
+    assert [ln["raw_text"] for ln in d["lines"]] == ["KRUSTEAZ", "FRSHFLRL GLG", "GLG Stock"]
+    kinds = (await db.execute(select(AiGenerationLog.kind).where(
+        AiGenerationLog.user_id == user.id).order_by(AiGenerationLog.id))).scalars().all()
+    assert kinds == ["receipt", "receipt_fallback"]
+    log = await db.get(AiGenerationLog, d["ai_log_id"])
+    assert log.kind == "receipt_fallback" and log.model == "fallback-model"
+
+
+async def test_parse_keeps_primary_when_fallback_fails(api_client, monkeypatch):
+    client, db, user = api_client
+    bad = {"is_receipt": True, "total": 99, "lines": [
+        {"raw_text": "X", "kind": "non_food", "total_price": 1}]}
+
+    async def fake(prompt, data, mime_type, model=None):
+        if model == "fallback-model":
+            raise AiError("bad request")
+        return AiResult(tool_input=bad, input_tokens=1, output_tokens=1)
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", fake)
+    monkeypatch.setattr(get_settings(), "receipt_fallback_model", "fallback-model")
+    resp = await _upload(client)
+    assert resp.status_code == 200
+    d = resp.json()
+    assert d["reconciled"] is False and d["model"] == get_settings().gemini_model
+
+
+async def test_parse_retries_once_on_provider_overload(api_client, monkeypatch):
+    """503「模型繁忙」这类可重试错误: 稍等重试一次, 第二次成功就正常返回。"""
+    client, db, user = api_client
+    import app.receipts.services as svc
+    monkeypatch.setattr(svc, "RETRY_DELAY_SECONDS", 0)
+    attempts = []
+
+    async def flaky(prompt, data, mime_type, model=None):
+        attempts.append(model)
+        if len(attempts) == 1:
+            raise AiError("503 UNAVAILABLE", retryable=True)
+        return AiResult(tool_input={"is_receipt": True, "lines": [
+            {"raw_text": "X", "kind": "non_food", "total_price": 1}]},
+            input_tokens=1, output_tokens=1)
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", flaky)
+    resp = await _upload(client)
+    assert resp.status_code == 200 and len(attempts) == 2
+
+
+async def test_items_count_accepts_line_count_or_quantity_sum():
+    """实测: Smart & Final 印 10 件 = 10 行, 但模型把啤酒「6 罐」写成件数 6 → 不能因此判错。"""
+    from app.receipts.schemas import DraftLine
+    from app.receipts.services import _items_match
+
+    def ln(kind, q=None):
+        return DraftLine(raw_text="x", kind=kind, quantity=None if q is None else Decimal(q))
+    beer_case = [ln("food", "6"), ln("food", "0.66"), ln("fee")]
+    assert _items_match(beer_case, 2) is True           # 按行数
+    assert _items_match([ln("food", "2"), ln("non_food")], 3) is True   # 按件数
+    assert _items_match([ln("food"), ln("food"), ln("non_food")], 2) is False
+    assert _items_match(beer_case, None) is None
+
+
+async def test_parse_drops_placeholder_package_estimates(api_client, monkeypatch):
+    """实测: 猜不出规格时模型会填「1 g」凑数, 这种估算不预填。"""
+    client, db, user = api_client
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _fake({"is_receipt": True, "lines": [
+        {"raw_text": "SEAPAK CALAMARI", "kind": "food", "names": {"en": "calamari"},
+         "amount": 1, "unit": "g", "amount_is_estimate": True},
+        {"raw_text": "DORITOS", "kind": "food", "names": {"en": "tortilla chips"},
+         "amount": 439, "unit": "g", "amount_is_estimate": True},
+    ]}))
+    calamari, chips = (await _upload(client)).json()["lines"]
+    assert calamari["amount"] is None and calamari["amount_estimated"] is False
+    assert Decimal(chips["amount"]) == 439 and chips["amount_estimated"] is True
