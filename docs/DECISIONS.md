@@ -620,6 +620,7 @@
 - **决定 7 —— 识别结果存 sessionStorage**：刷新页面不用重新识别（每次识别都占每天 20 次的额度）；提交或取消时清掉。
 - **提交前检查**：勾上的行必须选了食物、数量 > 0；不满足就标红，不发请求。对账或件数对不上时，页面顶部显示黄色提示。
 - **不做**（Logan 2026-12-28）：历史小票列表，留到花销统计（第 6 步）一起做。
+- **修订（Logan 2026-12-28 实际用过以后）**：去掉勾选框，改成「深色的那个 = 会入库」：再点一下深色的（包括「新食物」）退回点之前的样子（只记一层；草稿预选的退回成「没选、不入库」）；每行加「不加入」，点了折叠成一行（划掉 + 「撤销」），撤销后恢复原来是否入库。没把握的行显示「选一个才会入库」。
 - **前端改动**：`api.js` 支持 `form`（FormData，不设 Content-Type）；新文件 `pages/ReceiptScanPage.jsx`、`components/receipt/ReceiptFoodLine.jsx`、`components/receipt/ReceiptFilePicker.jsx`、`lib/receiptDraft.js`（默认勾选、换食材、拼请求体等纯逻辑）、`lib/receiptImage.js`。页面懒加载，单独一个 chunk（12 kB，gzip 4 kB）。没有改后端。
 
 ### I28 — 小票里的品牌商品：用 USDA 品牌库的包装营养表 ✅ 2026-12-28

@@ -58,14 +58,31 @@ export function unitsFor(line) {
 
 // 换选择: 单位还能用就保留量; 不能用就换成第一个单位并清空量(量的意思变了, 要用户重填)。
 // 换了就勾上: 用户主动选了, 说明要入库。extra: { picked } 或 { newIngredient }
+// 记下换之前的样子(prev): 再点一下选中的那个就退回去(Logan 2026-12-28)
 export function withChoice(line, choice, extra = {}) {
-    const next = { ...line, ...extra, choice, checked: true }
+    const before = { ...line }
+    delete before.prev                  // 只记一层
+    const next = { ...line, ...extra, choice, checked: true, prev: before }
     const units = unitsFor(next)
     if (!units.includes(next.unit)) {
         next.unit = units[0]
         next.amount = ''
     }
     return next
+}
+
+// 再点一下已选中的: 退回点之前的样子; 没有「之前」(草稿预选的)就变成没选、不入库
+export function undoChoice(line) {
+    if (line.prev) return line.prev
+    return { ...line, choice: null, checked: false }
+}
+
+// 「不加入」: 折叠成一行, 不入库(仍记账); 撤销回到点之前是否入库
+export function skipLine(line) {
+    return { ...line, skipped: true, checkedBeforeSkip: line.checked, checked: false }
+}
+export function unskipLine(line) {
+    return { ...line, skipped: false, checked: Boolean(line.checkedBeforeSkip) }
 }
 
 // 勾选的食物行是否填完整; 返回错误 key(i18n)或 null

@@ -1204,3 +1204,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测试 +6（`tests/receipts/test_receipt_branded.py`）；419 → 425，两个时区都跑过。没有迁移
 - 决策：DECISIONS I28
 
+## 2026-12-28 — 确认页：再点取消 + 「不加入」（I27 修订）
+
+- `components/receipt/ReceiptFoodLine.jsx`：去掉勾选框；深色食材 = 会入库，再点一下退回之前；每行「不加入」→ 折叠成一行，可撤销
+- `lib/receiptDraft.js`：`withChoice` 记下之前的状态，`undoChoice` / `skipLine` / `unskipLine`
+- 中英文案 `receipt.skip` / `skipped` / `undo` / `pickToAdd`，`checkHint` 改说法
+- 检查：lint、build 通过；模拟后端手机尺寸走一遍（点新食物 → 再点退回；不加入 → 撤销）
+
