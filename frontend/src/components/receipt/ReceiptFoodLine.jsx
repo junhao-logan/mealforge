@@ -1,9 +1,10 @@
 // src/components/receipt/ReceiptFoodLine.jsx —— 确认页上的一个食物行(I27)
 //
-// 勾选框 + 小票原文 + 金额; 下面是食材选择(候选 / 新食物 / 搜索)。
-// 勾上以后才显示数量、单位、储存区、过期日(不入库的行不用填)。
-// 没把握的行(low / none)用黄边标出来, 默认不勾, 用户选了食材自动勾上。
-import { Plus, Search, Tag, X } from 'lucide-react'
+// 小票原文 + 金额; 下面是食材选择(候选 / 新食物 / 搜索 / 不加入)。深色的那个 = 会入库的,
+// 再点一下深色的退回点之前; 「不加入」折叠成一行, 可撤销(Logan 2026-12-28, 原来的勾选框去掉了)。
+// 要入库的行才显示数量、单位、储存区、过期日。
+// 没把握的行(low / none)默认不入库、黄边标出, 用户选了食材才入库。
+import { Ban, Plus, Search, Tag, Undo2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -13,7 +14,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
-    chosenIngredient, fmtMoney, isConfident, NEW, NEW_FOOD_UNITS, withChoice,
+    chosenIngredient, fmtMoney, isConfident, NEW, NEW_FOOD_UNITS, skipLine, undoChoice, unskipLine,
+    withChoice,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
 
@@ -32,6 +34,9 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
 
     const set = (patch) => onChange({ ...line, ...patch })
     const choose = (choice, extra) => { onChange(withChoice(line, choice, extra)); setSearching(false) }
+    // 深色 = 会入库的那个; 再点一下深色的 = 退回点之前(Logan 2026-12-28)
+    const isOn = (choice) => line.checked && line.choice === choice
+    const toggle = (choice, extra) => (isOn(choice) ? onChange(undoChoice(line)) : choose(choice, extra))
 
     // 估算标签: 值还是草稿给的才显示(用户改过就不是估算了)
     const amountEstimated = raw.amount_estimated && raw.amount != null && line.amount === String(Number(raw.amount))
@@ -44,40 +49,48 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
         ? localName(line.newIngredient.name, line.newIngredient.names)
         : ''
 
-    const border = error ? 'border-red-300' : !confident && !line.checked ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'
+    const border = error ? 'border-red-300' : !line.checked ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'
+
+    // 「不加入」的行折叠成一行, 可以撤销(Logan 2026-12-28)
+    if (line.skipped) {
+        return (
+            <div className="flex items-center gap-2 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-2">
+                <span className="min-w-0 flex-1 truncate font-mono text-xs text-slate-400 line-through">{raw.raw_text}</span>
+                <span className="shrink-0 text-xs text-slate-400">{t('receipt.skipped')}</span>
+                <button
+                    type="button"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white px-2.5 py-1 text-xs text-slate-700"
+                    onClick={() => onChange(unskipLine(line))}
+                >
+                    <Undo2 className="h-3 w-3" /> {t('receipt.undo')}
+                </button>
+            </div>
+        )
+    }
 
     return (
         <div className={`rounded-lg border bg-white p-3 ${border}`}>
-            <label className="flex cursor-pointer items-start gap-3">
-                <input
-                    type="checkbox"
-                    className="mt-0.5 h-5 w-5 shrink-0 accent-slate-900"
-                    checked={line.checked}
-                    disabled={line.choice == null}
-                    onChange={(e) => set({ checked: e.target.checked })}
-                />
-                <div className="min-w-0 flex-1">
-                    <div className="flex items-baseline justify-between gap-2">
-                        <span className="truncate font-mono text-xs text-slate-500">{raw.raw_text}</span>
-                        <span className="shrink-0 text-sm font-medium text-slate-800">
-                            {fmtMoney(raw.total_price, currency, i18n.language)}
-                        </span>
-                    </div>
-                    {!confident && aiName && (
-                        <div className="mt-0.5 text-xs text-amber-700">{t('receipt.aiThinks', { name: aiName })}</div>
-                    )}
+            <div className="flex items-baseline justify-between gap-2">
+                <span className="truncate font-mono text-xs text-slate-500">{raw.raw_text}</span>
+                <span className="shrink-0 text-sm font-medium text-slate-800">
+                    {fmtMoney(raw.total_price, currency, i18n.language)}
+                </span>
+            </div>
+            {!line.checked && (
+                <div className="mt-0.5 text-xs text-amber-700">
+                    {aiName && !confident ? t('receipt.aiThinks', { name: aiName }) + ' · ' : ''}{t('receipt.pickToAdd')}
                 </div>
-            </label>
+            )}
 
             {/* 选食材 */}
-            <div className="mt-2 flex flex-wrap gap-1.5 pl-8">
+            <div className="mt-2 flex flex-wrap gap-1.5">
                 {options.map((c) => (
-                    <Chip key={c.id} active={line.choice === c.id} onClick={() => choose(c.id, { picked: line.picked })}>
+                    <Chip key={c.id} active={isOn(c.id)} onClick={() => toggle(c.id, { picked: line.picked })}>
                         {localName(c.name, c.name_i18n)}
                     </Chip>
                 ))}
                 {line.newIngredient && (
-                    <Chip active={line.choice === NEW} onClick={() => choose(NEW)}>
+                    <Chip active={isOn(NEW)} onClick={() => toggle(NEW)}>
                         {branded ? <Tag className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
                         {branded
                             ? t('receipt.brandedFood', { name: newName })
@@ -91,10 +104,17 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                     {searching ? <X className="h-3 w-3" /> : <Search className="h-3 w-3" />}
                     {t('receipt.search')}
                 </Chip>
+                <button
+                    type="button"
+                    className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-slate-500 hover:bg-slate-100"
+                    onClick={() => { setSearching(false); onChange(skipLine(line)) }}
+                >
+                    <Ban className="h-3 w-3" /> {t('receipt.skip')}
+                </button>
             </div>
 
-            {branded && line.choice === NEW && (
-                <p className="mt-1 pl-8 text-[11px] text-slate-400">{t('receipt.brandedHint')}</p>
+            {branded && isOn(NEW) && (
+                <p className="mt-1 text-[11px] text-slate-400">{t('receipt.brandedHint')}</p>
             )}
 
             {searching && (
@@ -107,7 +127,7 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
 
             {/* 入库详情: 勾上才显示 */}
             {line.checked && (
-                <div className="mt-3 space-y-2 pl-8">
+                <div className="mt-3 space-y-2">
                     <div className="flex items-center gap-2">
                         <input
                             type="number" inputMode="decimal" min="0"
@@ -152,7 +172,7 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                 </div>
             )}
 
-            {error && <p className="mt-2 pl-8 text-xs text-red-600">{t(error)}</p>}
+            {error && <p className="mt-2 text-xs text-red-600">{t(error)}</p>}
         </div>
     )
 }
@@ -186,7 +206,7 @@ function SearchPanel({ initial, onPick, onCreate }) {
         { enabled: debounced.length > 0 },
     )
     return (
-        <div className="mt-2 ml-8 space-y-1 rounded-md border border-slate-200 bg-slate-50 p-2">
+        <div className="mt-2 space-y-1 rounded-md border border-slate-200 bg-slate-50 p-2">
             <input
                 autoFocus
                 className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
