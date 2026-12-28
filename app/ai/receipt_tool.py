@@ -70,7 +70,9 @@ RECEIPT_SYSTEM_PROMPT = (
     "(total_price 写负数); 押金、袋子费等 = fee。税、小计、合计、找零、支付方式不算行, "
     "写进顶层的 tax / subtotal / total。\n"
     "3. 食物行: names 给通用食材名(en 和 zh 都给, 去掉品牌和规格, 如 KS ORG EGG 24CT → "
-    "eggs / 鸡蛋); 与【可用食材】清单里是同一种食物时给它的 ingredient_id。\n"
+    "eggs / 鸡蛋); 与【可用食材】清单里是同一种食物时给它的 ingredient_id。"
+    "包装商品印了牌子的(DORITOS、ALEXIA、KRUSTEAZ)把牌子写进 brand(补全成正式写法), "
+    "names.en 写具体商品(如 sweet potato waffle fries); 散装蔬果肉类、看不出牌子的不填 brand。\n"
     "4. amount + unit = 这一行实际买到的食物总量: 「EGGS 18CT」买了 2 件 → 36 个; "
     "称重商品(1.37 lb @ 2.99/lb)→ 1.37 lb; 「MILK 1 GAL」→ 1 gal。"
     "包装商品小票上没写规格时, 如果是常见包装(如 Doritos Party Size ≈ 15.5 oz、"
@@ -104,6 +106,10 @@ RECEIPT_LINE_SCHEMA = {
             "type": "object",
             "description": "仅食物行: 通用食材名, en 和 zh 都给",
             "properties": {"en": {"type": "string"}, "zh": {"type": "string"}},
+        },
+        "brand": {
+            "type": "string",
+            "description": "仅包装食物行: 商品牌子(如 Alexia); 看不出就不填",
         },
         "ingredient_id": {
             "type": "integer",

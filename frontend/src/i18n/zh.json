@@ -172,6 +172,8 @@
     "added": "已从小票入库 {{count}} 项。",
     "aiThinks": "看起来是：{{name}}",
     "newFood": "新食物：{{name}}",
+    "brandedFood": "品牌：{{name}}",
+    "brandedHint": "营养来自包装营养表，数量按整包重量预填",
     "search": "搜索",
     "estimated": "估算"
   },
@@ -491,6 +493,8 @@
   "nutritionSource": {
     "usda": "USDA",
     "usdaHint": "营养数据来自 USDA FoodData Central",
+    "usdaBranded": "USDA · 品牌",
+    "usdaBrandedHint": "营养来自这个商品包装上的营养表（USDA 品牌食品库）",
     "ai": "AI 估算",
     "aiHint": "营养由 AI 估算，可能不准",
     "someEstimated": "部分食材营养为 AI 估算，可能不准。"

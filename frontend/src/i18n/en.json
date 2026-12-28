@@ -172,6 +172,8 @@
     "added": "Added {{count}} items from your receipt.",
     "aiThinks": "Looks like: {{name}}",
     "newFood": "New food: {{name}}",
+    "brandedFood": "Brand: {{name}}",
+    "brandedHint": "Nutrition from the package label; amount prefilled from the package weight",
     "search": "Search",
     "estimated": "Estimate"
   },
@@ -491,6 +493,8 @@
   "nutritionSource": {
     "usda": "USDA",
     "usdaHint": "Nutrition from USDA FoodData Central",
+    "usdaBranded": "USDA · Brand",
+    "usdaBrandedHint": "Nutrition from this product's label (USDA Branded Foods)",
     "ai": "AI estimate",
     "aiHint": "Nutrition estimated by AI; may be inaccurate",
     "someEstimated": "Some ingredients' nutrition is estimated by AI and may be inaccurate."

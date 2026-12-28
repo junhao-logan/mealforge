@@ -622,6 +622,22 @@
 - **不做**（Logan 2026-12-28）：历史小票列表，留到花销统计（第 6 步）一起做。
 - **前端改动**：`api.js` 支持 `form`（FormData，不设 Content-Type）；新文件 `pages/ReceiptScanPage.jsx`、`components/receipt/ReceiptFoodLine.jsx`、`components/receipt/ReceiptFilePicker.jsx`、`lib/receiptDraft.js`（默认勾选、换食材、拼请求体等纯逻辑）、`lib/receiptImage.js`。页面懒加载，单独一个 chunk（12 kB，gzip 4 kB）。没有改后端。
 
+### I28 — 小票里的品牌商品：用 USDA 品牌库的包装营养表 ✅ 2026-12-28
+
+- **起因**（Logan 2026-12-28）：有牌子、有营养表的包装食品，扫小票后应该直接用包装上的营养，不用 AI 估。
+- **决定 1 —— 数据源用 USDA 品牌库（Branded Foods）**：约 40 多万个美国超市商品，营养来自包装营养表（FDC 换算成每 100 g），和现有通用库查询同一个 API、同一个 key。备选：Open Food Facts（全球、免费，但用户上传，质量参差），暂不接。
+- **决定 2 —— 模型多读一个 `brand`**：只给包装商品（散装蔬果肉类不给），`names.en` 写具体商品（sweet potato waffle fries）。识别后对有牌子的食物行**并行**查品牌库（每条 3 秒超时，结果含「没对上」在 Redis 存 30 天，兜底模型重读时直接命中缓存）。
+- **决定 3 —— 宁可不给也不拿错**：搜前 10 条，牌子必须对上（brandName / brandOwner / 描述里有这个牌子，忽略大小写和标点），再按商品名的词重合挑最像的；一个词都对不上就不要，退回原来的做法（通用库 / AI 估算）。没有热量的记录跳过。
+- **决定 4 —— 确认页上怎么摆**：
+  - 之前建过同一商品（按 FDC 编号）→ 直接预选它，high。
+  - 否则预选「品牌：X · 567 克」（新食物草稿带 `fdc_id`、`brand`、`package_grams`），medium（默认勾上）；原来的候选留作备选。
+  - 例外：库里有名字**完全相同**的食材（用户常用的通用「豆腐」）仍预选它，品牌商品只作为备选、量不动 —— 不打乱用户已有的食材和菜谱。
+  - 数量 = 整包净重（`packageWeight`，优先写明的克数；液量盎司不算）× 件数（称重或没写件数按 1），单位克，不标「估算」。没有整包净重就让用户填。
+- **决定 5 —— 入库时建成 `nutrition_source='usda_branded'`**：不按名字查重（「Alexia 红薯薯条」不该复用通用的「红薯」），也不再查通用库，只按 FDC 编号复用；名字 = 牌子 + 描述（「Alexia Sweet potato waffle fries」），中文名 = 牌子 + 模型给的中文名。私有。营养用草稿带回来的数字（食材是用户私有的，不需要再向 USDA 核对一次）。前端标签「USDA · 品牌」，和 USDA 一样是淡灰色。
+- **prediction**：`source='branded'` + `fdc_id`，以后能算品牌库对上的比例和被用户改掉的比例。
+- **没验证的**：开发容器连不上 USDA，品牌库的返回格式按官方示例写（`brandOwner` / `brandName` / `packageWeight` / `foodNutrients[].nutrientId+value`），测试全用模拟数据；要等上线后用真小票看命中率。店铺自有牌子（First Street 等）、亚洲商品品牌库里多半没有。
+- **以后**：扫条形码（品牌库有 `gtinUpc`，比按名字准得多）；Open Food Facts 补亚洲商品。
+
 ---
 
 ## I18N 系列 — 国际化决策（Week 12）

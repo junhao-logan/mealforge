@@ -11,6 +11,7 @@ AI 新建食材时, 用它的英文名搜 FoodData Central(只搜 Foundation + S
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
 from decimal import Decimal
@@ -38,6 +39,8 @@ DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
+BRANDED_CACHE_PREFIX = "usda:branded:v1:"
+BRANDED_PAGE_SIZE = 10    # 同一牌子常有十几个口味 / 规格, 取前 10 条再按名字挑
 
 
 @dataclass(frozen=True)
@@ -107,6 +110,145 @@ async def lookup(name: str | None) -> UsdaMatch | None:
         match = parse_first_food(await _search(query))
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
         logger.warning("USDA lookup failed for %r: %s", query, e)
+        return None
+    await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
+    return match
+
+
+# ── 品牌商品(I28)──
+
+@dataclass(frozen=True)
+class BrandedMatch:
+    """USDA 品牌库(Branded Foods)的一条商品: 营养是包装营养表换算的每 100 g;
+    package_grams = 整包净重(记录里有 packageWeight 才有)。"""
+    fdc_id: str
+    description: str
+    brand: str
+    calories: float | None
+    protein: float | None
+    carbs: float | None
+    fat: float | None
+    package_grams: float | None = None
+
+    def per100g(self) -> dict:
+        return {"calories": self.calories, "protein": self.protein,
+                "carbs": self.carbs, "fat": self.fat}
+
+    def display_name(self) -> str:
+        """「Alexia Sweet potato waffle fries」: 牌子 + 描述(USDA 描述常是全大写, 改成句首大写)。"""
+        desc = self.description.strip()
+        if desc.isupper():
+            desc = desc.capitalize()
+        if _squash(desc).startswith(_squash(self.brand)):
+            return desc
+        return f"{self.brand} {desc}".strip()
+
+
+_WEIGHT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|g|lbs?|oz)\b", re.IGNORECASE)
+_TO_GRAMS = {"kg": 1000.0, "g": 1.0, "lb": 453.592, "lbs": 453.592, "oz": 28.3495}
+
+
+def _squash(s: str) -> str:
+    """只留字母数字的小写: 「Trader Joe's」→ traderjoes, 比牌子时不管空格和标点。"""
+    return re.sub(r"[^0-9a-z]", "", (s or "").lower())
+
+
+def _tokens(s: str) -> set[str]:
+    """名字里的词(小写, 去掉复数 s), 比商品名用。"""
+    words = re.findall(r"[a-z0-9]+", (s or "").lower())
+    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if len(w) > 1}
+
+
+def package_grams(text: str | None) -> float | None:
+    """packageWeight(「20 oz/567 g」「1.5 lbs」)→ 克。优先用写明的克数; 液量盎司(fl oz)不算重量。"""
+    if not text:
+        return None
+    found: dict[str, float] = {}
+    for m in _WEIGHT_RE.finditer(text):
+        if re.search(r"fl\.?\s*$", text[:m.start()].lower()):
+            continue
+        unit = m.group(2).lower()
+        kind = "g" if unit in ("g", "kg") else "other"
+        found.setdefault(kind, float(m.group(1)) * _TO_GRAMS[unit])
+    grams = found.get("g") or found.get("other")
+    return round(grams, 1) if grams else None
+
+
+def _nutrients(food: dict) -> dict[int, float]:
+    values: dict[int, float] = {}
+    for n in food.get("foodNutrients") or []:
+        nid, val = n.get("nutrientId"), n.get("value")
+        if isinstance(nid, int) and isinstance(val, (int, float)):
+            values.setdefault(nid, float(val))
+    return values
+
+
+def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatch | None:
+    """在品牌库搜索结果里挑一条: 牌子必须对上(brandName / brandOwner / 描述里有这个牌子),
+    再按商品名的词重合挑最像的(并列取 USDA 排序靠前的)。给了商品名但一个词都对不上 → 不要,
+    宁可退回通用做法也不拿错口味。没有热量的记录跳过。"""
+    want = _squash(brand)
+    if not want:
+        return None
+    product_words = _tokens(product or "")
+    best, best_score = None, -1
+    for food in payload.get("foods") or []:
+        if food.get("fdcId") is None:
+            continue
+        owner = " ".join(str(food.get(k) or "") for k in ("brandName", "brandOwner"))
+        description = str(food.get("description") or "")
+        if want not in _squash(owner) and want not in _squash(description):
+            continue
+        values = _nutrients(food)
+        calories = next((values[i] for i in ENERGY_PRIORITY if i in values), None)
+        if calories is None:
+            continue
+        score = len(product_words & _tokens(description))
+        if product_words and score == 0:
+            continue
+        if score > best_score:
+            best_score = score
+            best = BrandedMatch(
+                fdc_id=str(food["fdcId"]),
+                description=description,
+                brand=str(food.get("brandName") or brand).strip().title(),
+                calories=calories,
+                protein=values.get(NUTRIENT_PROTEIN),
+                carbs=values.get(NUTRIENT_CARB),
+                fat=values.get(NUTRIENT_FAT),
+                package_grams=package_grams(food.get("packageWeight")),
+            )
+    return best
+
+
+async def _search_branded(query: str) -> dict:
+    """真调 API 搜品牌库(测试里 monkeypatch 掉)。"""
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
+        resp = await client.post(
+            SEARCH_URL,
+            params={"api_key": settings.usda_api_key},
+            json={"query": query, "dataType": ["Branded"], "pageSize": BRANDED_PAGE_SIZE},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def branded_lookup(brand: str | None, product: str | None) -> BrandedMatch | None:
+    """按「牌子 + 英文商品名」查 USDA 品牌库。和 lookup 一样只是增强: 没配 key / 没牌子 /
+    出错 → None(出错不缓存); 结果(包括「没对上」)在 Redis 存 30 天。"""
+    if not brand or not brand.strip() or not get_settings().usda_api_key:
+        return None
+    query = normalize_name(f"{brand} {product or ''}")
+    key = BRANDED_CACHE_PREFIX + query
+    cached = await cache_get(redis_client, key)
+    if cached is not None:
+        return BrandedMatch(**cached) if cached else None
+
+    try:
+        match = parse_branded(await _search_branded(query), brand, product)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
+        logger.warning("USDA branded lookup failed for %r: %s", query, e)
         return None
     await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
     return match

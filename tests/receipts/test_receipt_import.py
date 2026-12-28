@@ -95,7 +95,7 @@ async def test_parse_matches_lines_and_fills_draft(api_client, monkeypatch):
 
     assert ch["prediction"] == {
         "ingredient_id": chicken.id, "candidate_ids": [chicken.id], "confidence": "high",
-        "source": "ai", "amount": "2.1", "unit": "lb",
+        "source": "ai", "amount": "2.1", "unit": "lb", "fdc_id": None,
     }
     assert towel["prediction"] is None
 

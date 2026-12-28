@@ -3,14 +3,14 @@
 // 勾选框 + 小票原文 + 金额; 下面是食材选择(候选 / 新食物 / 搜索)。
 // 勾上以后才显示数量、单位、储存区、过期日(不入库的行不用填)。
 // 没把握的行(low / none)用黄边标出来, 默认不勾, 用户选了食材自动勾上。
-import { Plus, Search, X } from 'lucide-react'
+import { Plus, Search, Tag, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { UnitSelect } from '@/components/ingredients/UnitPicker'
 import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
-import { ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
+import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
     chosenIngredient, fmtMoney, isConfident, NEW, NEW_FOOD_UNITS, withChoice,
@@ -38,6 +38,11 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
     const expiryEstimated = raw.expires_estimated && raw.expires_at && line.expiresAt === raw.expires_at
     // AI 认出来的名字: 没选上食材时帮用户判断是什么
     const aiName = raw.names?.[i18n.language] || raw.names?.[i18n.language?.split('-')[0]] || raw.names?.en
+    // 品牌商品(I28): 新食物草稿带 fdc_id = USDA 品牌库对上的商品, 显示「品牌：X · 567 克」
+    const branded = Boolean(line.newIngredient?.fdc_id)
+    const newName = line.newIngredient
+        ? localName(line.newIngredient.name, line.newIngredient.names)
+        : ''
 
     const border = error ? 'border-red-300' : !confident && !line.checked ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'
 
@@ -73,8 +78,13 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                 ))}
                 {line.newIngredient && (
                     <Chip active={line.choice === NEW} onClick={() => choose(NEW)}>
-                        <Plus className="h-3 w-3" />
-                        {t('receipt.newFood', { name: line.newIngredient.name })}
+                        {branded ? <Tag className="h-3 w-3" /> : <Plus className="h-3 w-3" />}
+                        {branded
+                            ? t('receipt.brandedFood', { name: newName })
+                            : t('receipt.newFood', { name: newName })}
+                        {branded && line.newIngredient.package_grams && (
+                            <span className="opacity-70">· {fmtAmount(line.newIngredient.package_grams, 'g')}</span>
+                        )}
                     </Chip>
                 )}
                 <Chip active={searching} onClick={() => setSearching((v) => !v)}>
@@ -82,6 +92,10 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                     {t('receipt.search')}
                 </Chip>
             </div>
+
+            {branded && line.choice === NEW && (
+                <p className="mt-1 pl-8 text-[11px] text-slate-400">{t('receipt.brandedHint')}</p>
+            )}
 
             {searching && (
                 <SearchPanel

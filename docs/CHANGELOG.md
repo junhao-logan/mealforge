@@ -1193,3 +1193,14 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 检查：lint、build 通过；用模拟后端在手机尺寸（390 × 844）中英文各走一遍：识别 → 换食材 → 漏填数量报错 → 提交，请求体逐行核对。没有改后端
 - 决策：DECISIONS I27
 
+## 2026-12-28 — 小票里的品牌商品（I28）
+
+- `app/ai/usda.py`：`branded_lookup`（品牌库搜索 + 30 天缓存）、`parse_branded`（牌子必须对上、按商品名挑）、`package_grams`（解析整包净重）、`BrandedMatch`
+- `app/ai/receipt_tool.py`：行加 `brand`，提示词说明哪些写牌子
+- `app/receipts/services.py`：有牌子的行并行查品牌库（`_prefetch_branded`），`_apply_branded` 预选品牌商品 / 复用之前建过的同一商品、按整包净重预填；确认时品牌商品按 FDC 编号查重，建成 `usda_branded`
+- `app/ai/services.py`：`_dedupe_or_create_ingredient(branded=True)`：不按名字查重，营养来源 `usda_branded`
+- `app/receipts/schemas.py`：`NewIngredientDraft` 加 `fdc_id` / `brand` / `package_grams`；`LinePrediction.source` 加 `branded`、加 `fdc_id`
+- 前端：确认页显示「品牌：X · 567 克」+ 说明；营养来源标签加「USDA · 品牌」
+- 测试 +6（`tests/receipts/test_receipt_branded.py`）；419 → 425，两个时区都跑过。没有迁移
+- 决策：DECISIONS I28
+
