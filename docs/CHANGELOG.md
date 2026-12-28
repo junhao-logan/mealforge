@@ -1215,3 +1215,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 ## 2026-12-28 — 只读诊断：品牌商品为什么没对上（I28 排查）
 
 - `app/ops/check_branded.py` + `prod-readonly-check.yml` 加选项 `check_branded`：打印最近 3 次小票识别里每个食物行的 brand，并用生产的 USDA key 实际搜一次品牌库（前 5 条记录、parse_branded 选中哪条、耗时）。只读，不写库、不写缓存
+
+## 2026-12-28 — 修：识别时模型不给牌子（I28 修订）
+
+- `app/ai/receipt_tool.py`：`brand` 改成必填（没有写空字符串），规则 3 改说法并举例；之前线上 3.1 Flash-Lite 一个牌子都没给，品牌库从没被查
+- `app/ops/check_branded.py`：除了最近的识别记录，再固定搜几个实测商品，直接看品牌库返回
+- 本地 3 张真小票重跑：有牌子的商品都给出了 brand
+

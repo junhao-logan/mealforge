@@ -638,6 +638,7 @@
 - **prediction**：`source='branded'` + `fdc_id`，以后能算品牌库对上的比例和被用户改掉的比例。
 - **没验证的**：开发容器连不上 USDA，品牌库的返回格式按官方示例写（`brandOwner` / `brandName` / `packageWeight` / `foodNutrients[].nutrientId+value`），测试全用模拟数据；要等上线后用真小票看命中率。店铺自有牌子（First Street 等）、亚洲商品品牌库里多半没有。
 - **以后**：扫条形码（品牌库有 `gtinUpc`，比按名字准得多）；Open Food Facts 补亚洲商品。
+- **修订（上线后实测，2026-12-28）**：线上诊断（`app/ops/check_branded`）显示 3.1 Flash-Lite **一个 brand 都没给**（可选字段 + 规则 3 里「去掉品牌」互相打架）。改成 `brand` 必填（没有牌子写空字符串）、规则里举了几个牌子的正式写法；本地用 3 张真小票重跑，Tastee Choice / Alexia / Doritos / House Foods / SeaPak / NongShim / Krusteaz 等都给出了牌子，散装蔬菜和非食物为空，耗时和费用不变（输入多约 130 token）。
 
 ---
 

@@ -40,6 +40,16 @@ async def probe(brand: str, product: str | None) -> None:
     print(f"    parse_branded -> {pick.fdc_id + ' ' + pick.display_name() if pick else None}")
 
 
+# 固定样例(Logan 实测小票里的商品): 不依赖最近的识别记录, 直接看品牌库怎么返回
+SAMPLES = [
+    ("Alexia", "sweet potato waffle fries"),
+    ("Tastee Choice", "jumbo breaded shrimp"),
+    ("Doritos", "nacho cheese tortilla chips"),
+    ("House Foods", "tofu medium"),
+    ("SeaPak", "calamari"),
+]
+
+
 async def main() -> None:
     s = get_settings()
     print("usda key set:", bool(s.usda_api_key), "timeout:", s.usda_timeout_seconds)
@@ -66,6 +76,11 @@ async def main() -> None:
             print(f"  {ln.get('raw_text')!r}: brand={brand!r} en={names.get('en')!r}")
             if brand:
                 await probe(brand, names.get("en"))
+
+    print("\nsamples:")
+    for brand, product in SAMPLES:
+        print(f"  {brand} / {product}")
+        await probe(brand, product)
 
 
 if __name__ == "__main__":
