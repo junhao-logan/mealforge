@@ -23,7 +23,8 @@ const TIME_ZONE = browserTimeZone()
 // 这里用"传入 token"的简单做法: 每个请求带上当前 token。
 
 // withHeaders: true 时返回 { data, headers }, 给需要读响应头的调用方(如食材搜索的 X-Search-Mode)
-async function request(method, path, { token, body, params, withHeaders = false } = {}) {
+// form: FormData(上传文件, 小票识别 I25)。这时不设 Content-Type, 让浏览器自己带 multipart 边界
+async function request(method, path, { token, body, form, params, withHeaders = false } = {}) {
     // 拼 query 参数
     let url = `${BASE_URL}${path}`
     if (params) {
@@ -31,7 +32,7 @@ async function request(method, path, { token, body, params, withHeaders = false 
         if (qs) url += `?${qs}`
     }
 
-    const headers = { 'Content-Type': 'application/json' }
+    const headers = form ? {} : { 'Content-Type': 'application/json' }
     if (token) headers['Authorization'] = `Bearer ${token}`
     if (TIME_ZONE) headers['X-Timezone'] = TIME_ZONE
 
@@ -40,7 +41,7 @@ async function request(method, path, { token, body, params, withHeaders = false 
         resp = await fetch(url, {
             method,
             headers,
-            body: body ? JSON.stringify(body) : undefined,
+            body: form || (body ? JSON.stringify(body) : undefined),
         })
     } catch (err) {
         // 主动取消照原样抛, 调用方按 AbortError 处理

@@ -1180,3 +1180,16 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 测试 +6（`tests/receipts/test_receipt_import.py`，原拼写容错测试改为「不容错」）；413 → 419。两个时区都跑过。没有迁移
 - 决策：DECISIONS I26
 
+## 2026-12-28 — 小票导入第 2 步：前端扫描 + 确认页（I27）
+
+- 库存页加「扫小票」按钮；窄屏上排序按钮只显示图标
+- 新页面 `/inventory/receipt`（`pages/ReceiptScanPage.jsx`，懒加载）：选文件 → 识别中 → 确认 → 提交 `POST /receipts`，回库存页提示入库了几项
+- `components/receipt/ReceiptFoodLine.jsx`：勾选框、小票原文、金额、候选 / 新食物 / 行内搜索、数量 + 单位、储存区、过期日、「估算」标签
+- `components/receipt/ReceiptFilePicker.jsx`：选照片 / PDF（库存页按钮和确认页大选择框共用）
+- `lib/receiptDraft.js`：默认勾选规则、换食材、提交前检查、拼请求体、草稿存 sessionStorage
+- `lib/receiptImage.js`：上传前缩到最长边 1600 像素 JPEG
+- `lib/api.js`：支持 `form`（FormData 上传）
+- 中英文案 `receipt.*`
+- 检查：lint、build 通过；用模拟后端在手机尺寸（390 × 844）中英文各走一遍：识别 → 换食材 → 漏填数量报错 → 提交，请求体逐行核对。没有改后端
+- 决策：DECISIONS I27
+
