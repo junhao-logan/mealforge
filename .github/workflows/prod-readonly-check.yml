@@ -13,7 +13,6 @@ on:
           - check_hardening
           - check_seed_names
           - check_branded
-          - probe_branded_query
 
 permissions:
   contents: read

@@ -39,8 +39,15 @@ DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v1:"
-BRANDED_PAGE_SIZE = 10    # 同一牌子常有十几个口味 / 规格, 取前 10 条再按名字挑
+BRANDED_CACHE_PREFIX = "usda:branded:v2:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
+BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
+MIN_COVERAGE = 0.6        # 商品名的词至少 60% 出现在记录描述里(3 个词要对上 2 个)
+
+
+def _auth(settings) -> dict:
+    """key 放请求头(api.data.gov 支持 X-Api-Key), 不放 URL: httpx 报错信息里带完整 URL,
+    放 URL 会把 key 打进日志(2026-12-28 诊断时就这样露过一次)。"""
+    return {"X-Api-Key": settings.usda_api_key}
 
 
 @dataclass(frozen=True)
@@ -89,7 +96,7 @@ async def _search(query: str) -> dict:
     async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
         resp = await client.post(
             SEARCH_URL,
-            params={"api_key": settings.usda_api_key},
+            headers=_auth(settings),
             json={"query": query, "dataType": DATA_TYPES, "pageSize": 1},
         )
         resp.raise_for_status()
@@ -135,17 +142,38 @@ class BrandedMatch:
                 "carbs": self.carbs, "fat": self.fat}
 
     def display_name(self) -> str:
-        """「Alexia Sweet potato waffle fries」: 牌子 + 描述(USDA 描述常是全大写, 改成句首大写)。"""
-        desc = self.description.strip()
+        """「Doritos Tortilla chips, nacho cheese」: 牌子 + 描述。
+        USDA 描述常是全大写、开头重复牌子、末尾带规格(「, 24 OZ」)、
+        同一段写两遍(「NACHO CHEESE, NACHO CHEESE」): 都清掉,
+        全大写的改成句首大写。"""
+        parts: list[str] = []
+        for part in self.description.split(","):
+            part = _strip_brand(part.strip(), _squash(self.brand))
+            if not part or _SIZE_RE.fullmatch(part) or part.lower() in (p.lower() for p in parts):
+                continue
+            parts.append(part)
+        desc = ", ".join(parts)
         if desc.isupper():
             desc = desc.capitalize()
-        if _squash(desc).startswith(_squash(self.brand)):
-            return desc
         return f"{self.brand} {desc}".strip()
 
 
-_WEIGHT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|g|lbs?|oz)\b", re.IGNORECASE)
-_TO_GRAMS = {"kg": 1000.0, "g": 1.0, "lb": 453.592, "lbs": 453.592, "oz": 28.3495}
+def _strip_brand(part: str, brand_key: str) -> str:
+    """去掉开头的牌子(「TASTEE CHOICE SHRIMP FRIED RICE」→「SHRIMP FRIED RICE」);
+    不是牌子开头的原样返回。"""
+    words, acc = part.split(), ""
+    for i, w in enumerate(words):
+        acc += _squash(w)
+        if brand_key and acc == brand_key:
+            return " ".join(words[i + 1:])
+        if not brand_key.startswith(acc):
+            break
+    return part
+
+
+_SIZE_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:oz|onz|ounces?|lbs?|g|kg|ct|count)\.?", re.IGNORECASE)
+_WEIGHT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|g|lbs?|onz|oz)\b", re.IGNORECASE)
+_TO_GRAMS = {"kg": 1000.0, "g": 1.0, "lb": 453.592, "lbs": 453.592, "oz": 28.3495, "onz": 28.3495}
 
 
 def _squash(s: str) -> str:
@@ -185,8 +213,9 @@ def _nutrients(food: dict) -> dict[int, float]:
 
 def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatch | None:
     """在品牌库搜索结果里挑一条: 牌子必须对上(brandName / brandOwner / 描述里有这个牌子),
-    再按商品名的词重合挑最像的(并列取 USDA 排序靠前的)。给了商品名但一个词都对不上 → 不要,
-    宁可退回通用做法也不拿错口味。没有热量的记录跳过。"""
+    商品名的词至少 MIN_COVERAGE 出现在描述里(实测: Tastee Choice「jumbo breaded shrimp」只对上
+    「SHRIMP FRIED RICE」的 1/3 → 不要; Alexia 薯条不能配成 Sweet Potato Bisque Soup 的 2/4),
+    再挑对上词最多的(并列取 USDA 排序靠前的)。宁可退回通用做法也不拿错。没有热量的记录跳过。"""
     want = _squash(brand)
     if not want:
         return None
@@ -204,7 +233,7 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
         if calories is None:
             continue
         score = len(product_words & _tokens(description))
-        if product_words and score == 0:
+        if product_words and score < MIN_COVERAGE * len(product_words):
             continue
         if score > best_score:
             best_score = score
@@ -221,13 +250,22 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
     return best
 
 
+def branded_query(brand: str, product: str | None) -> str:
+    """「+alexia sweet potato waffle fries」: 牌子的每个词前加 + = 必须包含。
+    实测(2026-12-28)不加 + 时 USDA 按商品名排序, Alexia 的商品排不进前 50(满屏 Kroger 薯条);
+    加了以后结果只剩这个牌子(Alexia 共 70 条)。"""
+    words = [re.sub(r"[^0-9a-z]", "", w) for w in normalize_name(brand).split()]
+    plus = " ".join(f"+{w}" for w in words if w)
+    return f"{plus} {normalize_name(product or '')}".strip()
+
+
 async def _search_branded(query: str) -> dict:
     """真调 API 搜品牌库(测试里 monkeypatch 掉)。"""
     settings = get_settings()
     async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
         resp = await client.post(
             SEARCH_URL,
-            params={"api_key": settings.usda_api_key},
+            headers=_auth(settings),
             json={"query": query, "dataType": ["Branded"], "pageSize": BRANDED_PAGE_SIZE},
         )
         resp.raise_for_status()
@@ -239,7 +277,7 @@ async def branded_lookup(brand: str | None, product: str | None) -> BrandedMatch
     出错 → None(出错不缓存); 结果(包括「没对上」)在 Redis 存 30 天。"""
     if not brand or not brand.strip() or not get_settings().usda_api_key:
         return None
-    query = normalize_name(f"{brand} {product or ''}")
+    query = branded_query(brand, product)
     key = BRANDED_CACHE_PREFIX + query
     cached = await cache_get(redis_client, key)
     if cached is not None:
@@ -268,7 +306,7 @@ async def fetch_foods(fdc_ids: list[str], *, timeout: float | None = None) -> li
         for i in range(0, len(fdc_ids), FOODS_BATCH):
             resp = await client.post(
                 FOODS_URL,
-                params={"api_key": settings.usda_api_key},
+                headers=_auth(settings),
                 json={
                     "fdcIds": [int(x) for x in fdc_ids[i:i + FOODS_BATCH]],
                     "format": "full", "nutrients": [208],

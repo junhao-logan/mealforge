@@ -1222,3 +1222,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ops/check_branded.py`：除了最近的识别记录，再固定搜几个实测商品，直接看品牌库返回
 - 本地 3 张真小票重跑：有牌子的商品都给出了 brand
 
+## 2026-12-28 — 品牌库搜索改「+牌子」+ 收紧挑选；USDA key 放请求头（I28 修订 2）
+
+- `app/ai/usda.py`：`branded_query`（牌子每个词前加 `+`）、一次取 50 条、`MIN_COVERAGE = 0.6`、商品名清理（`_strip_brand`、去规格和重复段）、整包净重认 ONZ、缓存前缀 v2；所有 USDA 请求的 key 改放 `X-Api-Key` 请求头
+- 删掉一次性实验脚本 `app/ops/probe_branded_query.py`（及工作流选项）
+- 测试 +3；425 → 428，两个时区都跑过
+
