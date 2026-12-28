@@ -20,6 +20,10 @@ CASES = [
 ]
 
 
+def text_of(f: dict) -> str:
+    return " ".join(str(f.get(k) or "") for k in ("brandName", "brandOwner", "description"))
+
+
 def variants(brand: str, product: str) -> list[tuple[str, dict]]:
     plus = " ".join(f"+{w}" for w in brand.lower().split())
     return [
@@ -50,8 +54,6 @@ async def main() -> None:
                     print(f"  {name}: FAILED {e!r}")
                     continue
                 foods = data.get("foods") or []
-                def text_of(f):
-                    return " ".join(str(f.get(k) or "") for k in ("brandName", "brandOwner", "description"))
                 hits = [f for f in foods if want in _squash(text_of(f))]
                 first = hits[0] if hits else None
                 rank = foods.index(first) + 1 if first else None
@@ -60,7 +62,8 @@ async def main() -> None:
                 print(f"  {name}: {took:.1f}s total={data.get('totalHits')} "
                       f"brand-hits-in-50={len(hits)} first-rank={rank} first={desc}")
                 for f in hits[:6]:
-                    print(f"      {f.get('fdcId')} {f.get('description')!r} pkg={f.get('packageWeight')!r}")
+                    pkg = f.get("packageWeight")
+                    print(f"      {f.get('fdcId')} {f.get('description')!r} pkg={pkg!r}")
 
 
 if __name__ == "__main__":
