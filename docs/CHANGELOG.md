@@ -1211,3 +1211,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 中英文案 `receipt.skip` / `skipped` / `undo` / `pickToAdd`，`checkHint` 改说法
 - 检查：lint、build 通过；模拟后端手机尺寸走一遍（点新食物 → 再点退回；不加入 → 撤销）
 
+
+## 2026-12-28 — 只读诊断：品牌商品为什么没对上（I28 排查）
+
+- `app/ops/check_branded.py` + `prod-readonly-check.yml` 加选项 `check_branded`：打印最近 3 次小票识别里每个食物行的 brand，并用生产的 USDA key 实际搜一次品牌库（前 5 条记录、parse_branded 选中哪条、耗时）。只读，不写库、不写缓存
