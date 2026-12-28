@@ -24,6 +24,7 @@ from sqlalchemy import (
     String,
     func,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -94,6 +95,11 @@ class ReceiptLine(Base):
     inventory_item_id: Mapped[int | None] = mapped_column(
         BigInteger, ForeignKey("inventory_items.id", ondelete="SET NULL"),
     )
+    # 识别时系统的预测快照(算准确率 / 画「越用越准」曲线用, 不参与任何业务逻辑):
+    # {"ingredient_id", "candidate_ids"(前 3), "confidence", "source", "amount", "unit"}。
+    # 和上面确认后的 ingredient_id / 入库量对比 = 第一候选命中率、前 3 命中率、手改比例。
+    # 不加外键: 是历史快照, 食材删了也要保留当时猜的是什么。手动记账 / 非食物行为空。
+    prediction: Mapped[dict | None] = mapped_column(JSONB)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

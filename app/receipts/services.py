@@ -52,6 +52,7 @@ from app.receipts.models import LINE_KINDS, Receipt, ReceiptLine
 from app.receipts.schemas import (
     MAX_LINES,
     DraftLine,
+    LinePrediction,
     NewIngredientDraft,
     Per100g,
     ReceiptCreate,
@@ -246,6 +247,9 @@ async def _match_food_line(
     if unit and unit.lower() in GRAM_UNITS | {"ml", *FIXED_CONVERSIONS["ml"]}:
         unit = unit.lower()                   # LB → lb
 
+    source = None
+    if candidates:
+        source = "ai" if candidates[0].id == ai_id else "search"
     out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
     if candidates:
         chosen = candidates[0]
@@ -265,6 +269,10 @@ async def _match_food_line(
         if not candidates:
             gram_ok = unit in GRAM_UNITS
             out["amount"], out["unit"] = (amount, unit) if gram_ok else (None, "g")
+    out["prediction"] = LinePrediction(
+        ingredient_id=out.get("ingredient_id"), candidate_ids=[c.id for c in candidates],
+        confidence=confidence, source=source, amount=out.get("amount"), unit=out.get("unit"),
+    )
     return out
 
 
@@ -411,6 +419,10 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         row = ReceiptLine(
             receipt_id=receipt.id, position=i, raw_text=ln.raw_text, kind=ln.kind,
             quantity=ln.quantity, unit_price=ln.unit_price, total_price=ln.total_price,
+            prediction=(
+                ln.prediction.model_dump(mode="json")
+                if ln.prediction is not None and ln.kind == "food" else None
+            ),
         )
         s = ln.stock_in
         if s is not None:

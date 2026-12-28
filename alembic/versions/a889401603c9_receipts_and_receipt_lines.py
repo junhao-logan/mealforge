@@ -9,6 +9,7 @@ from collections.abc import Sequence
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
@@ -50,6 +51,7 @@ def upgrade() -> None:
     sa.Column('total_price', sa.Numeric(precision=10, scale=2), nullable=True),
     sa.Column('ingredient_id', sa.BigInteger(), nullable=True),
     sa.Column('inventory_item_id', sa.BigInteger(), nullable=True),
+    sa.Column('prediction', postgresql.JSONB(astext_type=sa.Text()), nullable=True),
     sa.Column('created_at', sa.DateTime(timezone=True), server_default=sa.text('now()'), nullable=False),
     sa.CheckConstraint("kind IN ('food', 'non_food', 'discount', 'fee')", name=op.f('ck_receipt_lines_receipt_line_kind_valid')),
     sa.ForeignKeyConstraint(['ingredient_id'], ['ingredients.id'], name=op.f('fk_receipt_lines_ingredient_id_ingredients'), ondelete='SET NULL'),

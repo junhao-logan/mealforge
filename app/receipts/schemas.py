@@ -39,6 +39,18 @@ class NewIngredientDraft(BaseModel):
     per100g: Per100g | None = None
 
 
+class LinePrediction(BaseModel):
+    """识别时系统猜的答案(I25): 草稿里给出, 确认时前端原样带回, 存进 receipt_lines.prediction。
+    只用来算准确率, 不影响入库。source: ai = 模型从清单里挑的; search = 按名字搜到的;
+    以后加 alias(个人记忆)/ pinned(管理员)/ shared(共享)/ vector(向量)。"""
+    ingredient_id: int | None = None
+    candidate_ids: list[int] = Field(default_factory=list, max_length=3)
+    confidence: Confidence = "none"
+    source: Literal["ai", "search"] | None = None
+    amount: Decimal | None = Field(default=None, ge=0, le=100_000)
+    unit: str | None = Field(default=None, max_length=20)
+
+
 # ── 1. 识别结果(草稿) ──
 
 class DraftLine(BaseModel):
@@ -58,6 +70,7 @@ class DraftLine(BaseModel):
     location: Location | None = None
     expires_at: date | None = None            # 购买日 + AI 估的天数
     expires_estimated: bool = False           # 前端标「估算」
+    prediction: LinePrediction | None = None  # 食物行才有; 确认时原样带回
 
 
 class ReceiptDraft(BaseModel):
@@ -99,6 +112,7 @@ class ReceiptLineCreate(BaseModel):
     unit_price: Decimal | None = Field(default=None, ge=-MONEY_MAX, le=MONEY_MAX)
     total_price: Decimal | None = Field(default=None, ge=-MONEY_MAX, le=MONEY_MAX)
     stock_in: StockIn | None = None           # None = 只记账不入库
+    prediction: LinePrediction | None = None  # 草稿里的预测, 原样带回(手动记账不填)
 
     @model_validator(mode="after")
     def _only_food_stocks(self) -> ReceiptLineCreate:
@@ -131,6 +145,7 @@ class ReceiptLineRead(BaseModel):
     total_price: Decimal | None
     ingredient_id: int | None
     inventory_item_id: int | None
+    prediction: dict | None = None
 
 
 class ReceiptRead(BaseModel):

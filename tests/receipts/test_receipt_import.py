@@ -93,7 +93,14 @@ async def test_parse_matches_lines_and_fills_draft(api_client, monkeypatch):
     assert ch["new_ingredient"] is None
     assert "lb" in ch["candidates"][0]["allowed_units"]
 
+    assert ch["prediction"] == {
+        "ingredient_id": chicken.id, "candidate_ids": [chicken.id], "confidence": "high",
+        "source": "ai", "amount": "2.1", "unit": "lb",
+    }
+    assert towel["prediction"] is None
+
     assert eg["confidence"] == "high" and eg["ingredient_id"] == egg.id
+    assert eg["prediction"]["source"] == "search"
     assert eg["unit"] == "个" and Decimal(eg["amount"]) == 18
 
     assert mango["confidence"] == "none" and mango["candidates"] == []
@@ -101,6 +108,8 @@ async def test_parse_matches_lines_and_fills_draft(api_client, monkeypatch):
     assert mango["new_ingredient"]["names"] == {"en": "dried mango", "zh": "芒果干"}
     assert mango["unit"] == "oz" and Decimal(mango["amount"]) == 6
     assert mango["expires_at"] is None and mango["location"] == "pantry"
+    assert mango["prediction"]["ingredient_id"] is None
+    assert mango["prediction"]["confidence"] == "none" and mango["prediction"]["source"] is None
 
     assert towel["candidates"] == [] and towel["ingredient_id"] is None
     assert Decimal(disc["total_price"]) == Decimal("-2.50")
@@ -212,7 +221,11 @@ async def test_confirm_saves_receipt_and_stocks_lines(api_client):
         "tax": "0.50", "total": "13.97", "source": "photo",
         "lines": [
             {"raw_text": "BNLS SKLS CHKN BRST", "kind": "food", "quantity": "2",
-             "total_price": "8.38", "stock_in": {
+             "total_price": "8.38",
+             "prediction": {"ingredient_id": egg.id, "candidate_ids": [egg.id, chicken.id],
+                            "confidence": "medium", "source": "ai", "amount": "2.1",
+                            "unit": "lb"},
+             "stock_in": {
                  "ingredient_id": chicken.id, "input_amount": "2", "input_unit": "lb",
                  "expires_at": "2026-12-22", "location": "fridge"}},
             {"raw_text": "TJ DRIED MANGO", "kind": "food", "total_price": "2.80",
@@ -221,7 +234,8 @@ async def test_confirm_saves_receipt_and_stocks_lines(api_client):
                                     "zh": "芒果干"}, "per100g": {"calories": 320}},
                  "input_amount": "6", "input_unit": "oz", "location": "pantry"}},
             {"raw_text": "GV EGGS", "kind": "food", "total_price": "3.29"},   # 没勾入库
-            {"raw_text": "PAPER TOWEL", "kind": "non_food", "total_price": "1.50"},
+            {"raw_text": "PAPER TOWEL", "kind": "non_food", "total_price": "1.50",
+             "prediction": {"confidence": "none"}},             # 非食物行的预测不存
         ],
     })
     assert resp.status_code == 201, resp.text
@@ -230,6 +244,10 @@ async def test_confirm_saves_receipt_and_stocks_lines(api_client):
     ch, mango, eggs, towel = r["lines"]
     assert ch["ingredient_id"] == chicken.id and ch["inventory_item_id"] is not None
     assert eggs["inventory_item_id"] is None and towel["inventory_item_id"] is None
+    # 预测快照原样存下: 当时猜的是鸡蛋, 用户改成了鸡胸 → 以后算「第一候选没中、前 3 中了」
+    assert ch["prediction"]["ingredient_id"] == egg.id
+    assert ch["prediction"]["candidate_ids"] == [egg.id, chicken.id]
+    assert mango["prediction"] is None and towel["prediction"] is None
 
     item = await db.get(InventoryItem, ch["inventory_item_id"])
     assert item.quantity_grams == Decimal("907.18")        # 2 lb
