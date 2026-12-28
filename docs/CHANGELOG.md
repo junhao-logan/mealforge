@@ -1165,5 +1165,6 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 配置：`RECEIPT_MAX_TOKENS`（8192）、`RECEIPT_MAX_UPLOAD_BYTES`（8 MB）、`RECEIPT_DAILY_LIMIT`（20）
 - 新错误码 5 个：`receipt.not_found` / `daily_limit` / `file_too_large` / `unsupported_file` / `unreadable`（en + zh 翻译）
 - 新依赖：`python-multipart`
+- `receipt_lines.prediction`（JSONB）：草稿食物行带预测快照（预选食材、前 3 候选、把握、来源、预填量和单位），确认时原样带回存下，以后算准确率
 - 测试 +12（`tests/receipts/test_receipt_import.py`），3 个固定单位列表的断言补上新单位；401 → 413。两个时区（UTC、America/New_York）都跑过；迁移 upgrade / downgrade / `alembic check` 通过
 - 决策：DECISIONS I25

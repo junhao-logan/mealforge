@@ -784,6 +784,7 @@ CREATE TABLE receipt_lines (
     total_price        NUMERIC(10,2),         -- 折扣为负
     ingredient_id      BIGINT REFERENCES ingredients(id) ON DELETE SET NULL,
     inventory_item_id  BIGINT REFERENCES inventory_items(id) ON DELETE SET NULL,
+    prediction         JSONB,                 -- 识别时的预测快照(算准确率), 无外键
     created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_receipt_lines_receipt ON receipt_lines(receipt_id, position);
@@ -795,6 +796,7 @@ CREATE INDEX idx_receipt_lines_inventory_item ON receipt_lines(inventory_item_id
 - **账和库存分开**：小票记「花了多少钱」，非食物 / 折扣 / 费用行也记；只有确认入库的食物行建批次并连 `inventory_item_id`。删小票不动库存，删批次不动账（都是 SET NULL）
 - **以后算成本**：批次单价 = 行金额 / 入库量 → 每顿饭成本（扣的是哪个批次已知）、过期浪费金额；`idx_receipt_lines_inventory_item` 支持从批次反查
 - **原图不存**：识别过程只在 `ai_generation_logs`（kind=`receipt`）留文字
+- **预测快照**：`prediction` = `{ingredient_id, candidate_ids, confidence, source, amount, unit}`，和确认结果对比算命中率；是历史记录所以不加外键
 
 ---
 
