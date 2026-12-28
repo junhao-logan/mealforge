@@ -1,0 +1,160 @@
+// src/lib/receiptDraft.js —— 小票确认页的纯逻辑(I27)
+//
+// 后端 POST /receipts/parse 给草稿(ReceiptDraft), 用户在确认页改完, 这里拼成 POST /receipts 的请求体。
+// 抽成纯函数: 页面只管显示和改状态, 规则(默认勾哪些、能不能提交、带回哪些字段)集中在这里。
+//
+// 每个食物行的「选择」choice:
+//   数字        = 已有食材的 id(候选或搜索选中的)
+//   NEW         = 建成新食物(用草稿里的 new_ingredient, 确认时后端查重 → USDA → AI 估算)
+//   null        = 还没选
+// 新食物按克建(D-AI10), 所以只给克系单位。
+
+export const NEW = 'new'
+export const NEW_FOOD_UNITS = ['g', 'kg', 'lb', 'oz']
+
+// 有把握的(名字对上 / AI 从清单里挑的)默认勾上; 没对上的等用户选了再勾(Logan 2026-12-28)
+const CONFIDENT = new Set(['high', 'medium'])
+
+export function isConfident(line) {
+    return CONFIDENT.has(line.confidence)
+}
+
+// 草稿行 → 确认页状态。key 用下标: 草稿不会增删行
+export function initLines(draft) {
+    return draft.lines.map((ln, i) => {
+        const base = { key: i, raw: ln }
+        if (ln.kind !== 'food') return base
+        const confident = isConfident(ln)
+        // 低把握也先放上最像的那个(或「新食物」), 只是不勾
+        const choice = ln.ingredient_id ?? (ln.new_ingredient ? NEW : null)
+        return {
+            ...base,
+            checked: confident && choice != null,
+            choice,
+            picked: null,                  // 搜索选中的食材(不在候选里时)
+            // 「建成新食物」用的名字: 草稿给的, 或用户在搜索框里输入后点「建成新食物」
+            newIngredient: ln.new_ingredient || null,
+            amount: ln.amount != null ? String(Number(ln.amount)) : '',
+            unit: ln.unit || (choice === NEW ? 'g' : null),
+            location: ln.location || 'fridge',
+            expiresAt: ln.expires_at || '',
+        }
+    })
+}
+
+// 当前选中的食材对象(候选 / 搜索选中的); 新食物和没选返回 null
+export function chosenIngredient(line) {
+    if (line.choice == null || line.choice === NEW) return null
+    if (line.picked?.id === line.choice) return line.picked
+    return (line.raw.candidates || []).find((c) => c.id === line.choice) || null
+}
+
+// 某一选择下可用的单位
+export function unitsFor(line) {
+    if (line.choice === NEW) return NEW_FOOD_UNITS
+    const ing = chosenIngredient(line)
+    return ing?.allowed_units?.length ? ing.allowed_units : ['g']
+}
+
+// 换选择: 单位还能用就保留量; 不能用就换成第一个单位并清空量(量的意思变了, 要用户重填)。
+// 换了就勾上: 用户主动选了, 说明要入库。extra: { picked } 或 { newIngredient }
+export function withChoice(line, choice, extra = {}) {
+    const next = { ...line, ...extra, choice, checked: true }
+    const units = unitsFor(next)
+    if (!units.includes(next.unit)) {
+        next.unit = units[0]
+        next.amount = ''
+    }
+    return next
+}
+
+// 勾选的食物行是否填完整; 返回错误 key(i18n)或 null
+export function lineError(line) {
+    if (line.raw.kind !== 'food' || !line.checked) return null
+    if (line.choice == null) return 'receipt.errPick'
+    const n = Number(line.amount)
+    if (!line.amount || !Number.isFinite(n) || n <= 0) return 'receipt.errAmount'
+    return null
+}
+
+export function checkedCount(lines) {
+    return lines.filter((l) => l.raw.kind === 'food' && l.checked).length
+}
+
+function money(v) {
+    if (v === '' || v == null) return null
+    const n = Number(v)
+    return Number.isFinite(n) ? n : null
+}
+
+// 确认页状态 → POST /receipts 请求体。所有行都带上(记账用), 只有勾选的食物行带 stock_in
+export function buildPayload(draft, header, lines, source) {
+    return {
+        store_name: header.storeName.trim() || null,
+        purchased_at: header.purchasedAt || null,
+        currency: draft.currency || null,
+        subtotal: draft.subtotal ?? null,
+        tax: draft.tax ?? null,
+        total: money(header.total),
+        source,
+        ai_log_id: draft.ai_log_id,
+        lines: lines.map(({ raw, ...st }) => {
+            const out = {
+                raw_text: raw.raw_text,
+                kind: raw.kind,
+                quantity: raw.quantity ?? null,
+                unit_price: raw.unit_price ?? null,
+                total_price: raw.total_price ?? null,
+                stock_in: null,
+                prediction: raw.kind === 'food' ? raw.prediction ?? null : null,
+            }
+            if (raw.kind === 'food' && st.checked) {
+                const isNew = st.choice === NEW
+                out.stock_in = {
+                    ingredient_id: isNew ? null : st.choice,
+                    new_ingredient: isNew ? st.newIngredient : null,
+                    input_amount: Number(st.amount),
+                    input_unit: st.unit,
+                    expires_at: st.expiresAt || null,
+                    location: st.location || null,
+                }
+            }
+            return out
+        }),
+    }
+}
+
+// 金额显示: 有币种用本地写法($11.99), 没有就两位小数
+export function fmtMoney(v, currency, lng) {
+    if (v == null || v === '') return ''
+    const n = Number(v)
+    if (!Number.isFinite(n)) return ''
+    if (currency) {
+        try {
+            return new Intl.NumberFormat(lng, { style: 'currency', currency }).format(n)
+        } catch { /* 不认识的币种: 退回数字 */ }
+    }
+    return n.toFixed(2)
+}
+
+// 从库存页选好的文件交给确认页: 放模块变量里(File 不适合放进路由 state / sessionStorage)
+let pendingFile = null
+export function setPendingFile(file) { pendingFile = file }
+export function hasPendingFile() { return pendingFile != null }
+export function takePendingFile() {
+    const f = pendingFile
+    pendingFile = null
+    return f
+}
+
+// 识别结果存进 sessionStorage: 刷新页面不用重新识别(每次识别都占每天的次数)
+const DRAFT_KEY = 'mf_receipt_draft'
+export function saveDraft(value) {
+    try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify(value)) } catch { /* 存不了就算了 */ }
+}
+export function loadDraft() {
+    try { return JSON.parse(sessionStorage.getItem(DRAFT_KEY)) } catch { return null }
+}
+export function clearDraft() {
+    try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* 同上 */ }
+}

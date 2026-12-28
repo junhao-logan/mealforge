@@ -4,18 +4,20 @@
 import { ArrowUpDown } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router'
+import { Link, useLocation, useNavigate } from 'react-router'
 
 import { AddInventoryDialog } from '@/components/inventory/AddInventoryDialog'
 import { EditInventoryDialog } from '@/components/inventory/EditInventoryDialog'
 import { IngredientGroupCard } from '@/components/inventory/IngredientGroupCard'
 import { MealReservationDialog } from '@/components/inventory/MealReservationDialog'
+import { ReceiptFilePicker } from '@/components/receipt/ReceiptFilePicker'
 import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
 import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { groupInventory, makeAmountFmt, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
+import { setPendingFile } from '@/lib/receiptDraft'
 
 // 区域: key 用于过滤, labelKey 用于 i18n 显示(键和文案来自 inventoryView, F6); 顶边颜色只属于本页
 const ZONE_ACCENTS = {
@@ -45,6 +47,14 @@ export function InventoryPage() {
     const [mealId, setMealId] = useState(null)
     const [expanded, setExpanded] = useState(() => new Set())
     const [freeFirst, setFreeFirst] = useState(readFreeFirst)
+    const navigate = useNavigate()
+    // 扫小票入库后回到这里: 提示入库了几项(I27)
+    const receiptAdded = useLocation().state?.receiptAdded
+
+    function scanReceipt(file) {
+        setPendingFile(file)
+        navigate('/inventory/receipt')
+    }
 
     // 库存批次 + 预留视图, 各自缓存(D-F9)。加/删/改/手选后由 useApi 统一让缓存失效, 自动重拉
     const invQ = useApiQuery('/inventory')
@@ -104,19 +114,30 @@ export function InventoryPage() {
 
     return (
         <div>
-            <div className="mb-4 flex items-center justify-between">
+            <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-2xl font-bold text-slate-900">{t('inventory.title')}</h1>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     <button
                         className="inline-flex items-center gap-1 rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
                         onClick={toggleSort}
+                        title={freeFirst ? t('inventory.sortFreeFirst') : t('inventory.sortFreeLast')}
                     >
                         <ArrowUpDown className="h-4 w-4" />
-                        {freeFirst ? t('inventory.sortFreeFirst') : t('inventory.sortFreeLast')}
+                        {/* 手机上只留图标: 加了「扫小票」后三个按钮一行放不下(I27) */}
+                        <span className="hidden sm:inline">
+                            {freeFirst ? t('inventory.sortFreeFirst') : t('inventory.sortFreeLast')}
+                        </span>
                     </button>
+                    <ReceiptFilePicker compact onFile={scanReceipt} />
                     <AddInventoryDialog />
                 </div>
             </div>
+
+            {receiptAdded != null && (
+                <p className="mb-4 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+                    {t('receipt.added', { count: receiptAdded })}
+                </p>
+            )}
 
             {/* 缺口提示: 计划中的餐次会缺的食材(含完全没库存的) */}
             {res?.shortfalls?.length > 0 && (

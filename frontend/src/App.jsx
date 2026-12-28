@@ -11,7 +11,7 @@ import { pages } from '@/pages/lazyPages'
 // 页面按路由懒加载(D-F8); 加载中的占位在 AppLayout 的 Suspense 里
 const {
   AccountPage, DashboardPage, InventoryPage, MealPlansPage,
-  NutritionPage, RecipeDetailPage, RecipesPage, ShoppingPage,
+  NutritionPage, ReceiptScanPage, RecipeDetailPage, RecipesPage, ShoppingPage,
 } = pages
 
 function LandingPage() {
@@ -55,6 +55,7 @@ function App() {
           <Route element={<AppLayout />}>
             <Route index element={<DashboardPage />} />
             <Route path="inventory" element={<InventoryPage />} />
+            <Route path="inventory/receipt" element={<ReceiptScanPage />} />
             <Route path="recipes" element={<RecipesPage />} />
             <Route path="recipes/:id" element={<RecipeDetailPage />} />
             <Route path="meal-plans" element={<MealPlansPage />} />

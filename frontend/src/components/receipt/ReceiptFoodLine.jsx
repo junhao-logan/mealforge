@@ -1,0 +1,205 @@
+// src/components/receipt/ReceiptFoodLine.jsx —— 确认页上的一个食物行(I27)
+//
+// 勾选框 + 小票原文 + 金额; 下面是食材选择(候选 / 新食物 / 搜索)。
+// 勾上以后才显示数量、单位、储存区、过期日(不入库的行不用填)。
+// 没把握的行(low / none)用黄边标出来, 默认不勾, 用户选了食材自动勾上。
+import { Plus, Search, X } from 'lucide-react'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+
+import { UnitSelect } from '@/components/ingredients/UnitPicker'
+import { useIngredientSearch } from '@/hooks/useApiQuery'
+import { useDebounce } from '@/hooks/useDebounce'
+import { ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
+import { localName } from '@/lib/localName'
+import {
+    chosenIngredient, fmtMoney, isConfident, NEW, NEW_FOOD_UNITS, withChoice,
+} from '@/lib/receiptDraft'
+import { unitLabel } from '@/lib/units'
+
+const ZONES = zoneOptions(ZONED_KEYS)
+
+export function ReceiptFoodLine({ line, onChange, currency, error }) {
+    const { t, i18n } = useTranslation()
+    const [searching, setSearching] = useState(false)
+    const { raw } = line
+    const confident = isConfident(raw)
+    const ingredient = chosenIngredient(line)
+
+    // 候选 + 搜索选中的(不在候选里时排最后)
+    const options = [...(raw.candidates || [])]
+    if (line.picked && !options.some((c) => c.id === line.picked.id)) options.push(line.picked)
+
+    const set = (patch) => onChange({ ...line, ...patch })
+    const choose = (choice, extra) => { onChange(withChoice(line, choice, extra)); setSearching(false) }
+
+    // 估算标签: 值还是草稿给的才显示(用户改过就不是估算了)
+    const amountEstimated = raw.amount_estimated && raw.amount != null && line.amount === String(Number(raw.amount))
+    const expiryEstimated = raw.expires_estimated && raw.expires_at && line.expiresAt === raw.expires_at
+    // AI 认出来的名字: 没选上食材时帮用户判断是什么
+    const aiName = raw.names?.[i18n.language] || raw.names?.[i18n.language?.split('-')[0]] || raw.names?.en
+
+    const border = error ? 'border-red-300' : !confident && !line.checked ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'
+
+    return (
+        <div className={`rounded-lg border bg-white p-3 ${border}`}>
+            <label className="flex cursor-pointer items-start gap-3">
+                <input
+                    type="checkbox"
+                    className="mt-0.5 h-5 w-5 shrink-0 accent-slate-900"
+                    checked={line.checked}
+                    disabled={line.choice == null}
+                    onChange={(e) => set({ checked: e.target.checked })}
+                />
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-mono text-xs text-slate-500">{raw.raw_text}</span>
+                        <span className="shrink-0 text-sm font-medium text-slate-800">
+                            {fmtMoney(raw.total_price, currency, i18n.language)}
+                        </span>
+                    </div>
+                    {!confident && aiName && (
+                        <div className="mt-0.5 text-xs text-amber-700">{t('receipt.aiThinks', { name: aiName })}</div>
+                    )}
+                </div>
+            </label>
+
+            {/* 选食材 */}
+            <div className="mt-2 flex flex-wrap gap-1.5 pl-8">
+                {options.map((c) => (
+                    <Chip key={c.id} active={line.choice === c.id} onClick={() => choose(c.id, { picked: line.picked })}>
+                        {localName(c.name, c.name_i18n)}
+                    </Chip>
+                ))}
+                {line.newIngredient && (
+                    <Chip active={line.choice === NEW} onClick={() => choose(NEW)}>
+                        <Plus className="h-3 w-3" />
+                        {t('receipt.newFood', { name: line.newIngredient.name })}
+                    </Chip>
+                )}
+                <Chip active={searching} onClick={() => setSearching((v) => !v)}>
+                    {searching ? <X className="h-3 w-3" /> : <Search className="h-3 w-3" />}
+                    {t('receipt.search')}
+                </Chip>
+            </div>
+
+            {searching && (
+                <SearchPanel
+                    initial={aiName || ''}
+                    onPick={(ing) => choose(ing.id, { picked: ing })}
+                    onCreate={(name) => choose(NEW, { newIngredient: { name, names: {} } })}
+                />
+            )}
+
+            {/* 入库详情: 勾上才显示 */}
+            {line.checked && (
+                <div className="mt-3 space-y-2 pl-8">
+                    <div className="flex items-center gap-2">
+                        <input
+                            type="number" inputMode="decimal" min="0"
+                            aria-label={t('inventory.quantity')}
+                            className="w-24 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                            placeholder={t('inventory.quantity')}
+                            value={line.amount}
+                            onChange={(e) => set({ amount: e.target.value })}
+                        />
+                        {ingredient ? (
+                            <UnitSelect ingredient={ingredient} value={line.unit} onChange={(u) => set({ unit: u })} className="py-1.5" />
+                        ) : (
+                            <select
+                                className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                                value={line.unit}
+                                onChange={(e) => set({ unit: e.target.value })}
+                            >
+                                {NEW_FOOD_UNITS.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+                            </select>
+                        )}
+                        {amountEstimated && <EstTag />}
+                    </div>
+                    {/* 储存区窄、日期占剩下的宽度: 手机上日期要完整显示 */}
+                    <div className="flex items-center gap-2">
+                        <select
+                            aria-label={t('inventory.storageZone')}
+                            className="w-24 shrink-0 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                            value={line.location}
+                            onChange={(e) => set({ location: e.target.value })}
+                        >
+                            {ZONES.map((z) => <option key={z.value} value={z.value}>{t(z.labelKey)}</option>)}
+                        </select>
+                        <input
+                            type="date"
+                            aria-label={t('inventory.expiryOptional')}
+                            className="min-w-0 flex-1 rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                            value={line.expiresAt}
+                            onChange={(e) => set({ expiresAt: e.target.value })}
+                        />
+                        {expiryEstimated && <EstTag />}
+                    </div>
+                </div>
+            )}
+
+            {error && <p className="mt-2 pl-8 text-xs text-red-600">{t(error)}</p>}
+        </div>
+    )
+}
+
+function Chip({ active, onClick, children }) {
+    return (
+        <button
+            type="button"
+            onClick={onClick}
+            className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs ${active
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50'}`}
+        >
+            {children}
+        </button>
+    )
+}
+
+function EstTag() {
+    const { t } = useTranslation()
+    return <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{t('receipt.estimated')}</span>
+}
+
+// 行内搜索: 搜食材库, 或用输入的名字建成新食物
+function SearchPanel({ initial, onPick, onCreate }) {
+    const { t } = useTranslation()
+    const [query, setQuery] = useState(initial)
+    const debounced = useDebounce(query.trim(), 300)
+    const { results, loading } = useIngredientSearch(
+        { limit: 8, name: debounced },
+        { enabled: debounced.length > 0 },
+    )
+    return (
+        <div className="mt-2 ml-8 space-y-1 rounded-md border border-slate-200 bg-slate-50 p-2">
+            <input
+                autoFocus
+                className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
+                placeholder={t('recipes.searchPh')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+            />
+            {loading && <p className="px-1 py-1 text-xs text-slate-400">{t('common.loading')}</p>}
+            {!loading && results.map((ing) => (
+                <button
+                    key={ing.id}
+                    type="button"
+                    className="block w-full rounded px-2 py-1.5 text-left text-sm text-slate-800 hover:bg-white"
+                    onClick={() => onPick(ing)}
+                >
+                    {localName(ing.name, ing.name_i18n)}
+                </button>
+            ))}
+            {query.trim() && (
+                <button
+                    type="button"
+                    className="flex w-full items-center gap-1 rounded px-2 py-1.5 text-left text-sm text-slate-600 hover:bg-white"
+                    onClick={() => onCreate(query.trim())}
+                >
+                    <Plus className="h-3.5 w-3.5" /> {t('receipt.newFood', { name: query.trim() })}
+                </button>
+            )}
+        </div>
+    )
+}

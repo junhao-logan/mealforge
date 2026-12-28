@@ -8,6 +8,7 @@ import { lazy } from 'react'
 const loaders = {
     DashboardPage: () => import('./DashboardPage'),
     InventoryPage: () => import('./InventoryPage'),
+    ReceiptScanPage: () => import('./ReceiptScanPage'),
     RecipesPage: () => import('./RecipesPage'),
     RecipeDetailPage: () => import('./RecipeDetailPage'),
     MealPlansPage: () => import('./MealPlansPage'),
