@@ -78,8 +78,12 @@ RECEIPT_SYSTEM_PROMPT = (
     "shin ramyun toomba), 印了产品名就写全, 不要写成 ramen 这种统称。"
     "每个食物行都要填 package_size: 包装商品一包 / 一盒 / 一瓶的净重或容量, 小票上印了就照抄, "
     "没印就按这个商品最常见的规格估(如 Fairlife 2% Milk → \"52 fl oz\", "
-    "heavy whipping cream → \"16 fl oz\", 一盒豆腐 → \"14 oz\", 一包辛拉面 5 连包 → \"21 oz\"), "
-    "格式「数字 单位」, 单位用 g / kg / oz / lb / ml / l / fl oz / pt / qt / gal; "
+    "heavy whipping cream → \"16 fl oz\", 一盒豆腐 → \"14 oz\"), "
+    "里面有多个独立小包 / 小瓶的(泡面连包、多瓶饮料、连杯酸奶)写「个数 x 每个的规格」, "
+    "小票没印个数就按这个价格最常见的连包估(如一袋 Shin Ramyun Toomba → \"4 x 4.83 oz\", "
+    "6 瓶装啤酒 → \"6 x 12 fl oz\"), 不要只写一小包的重量; "
+    ""
+    "其他的格式「数字 单位」, 单位用 g / kg / oz / lb / ml / l / fl oz / pt / qt / gal; "
     "散装称重的蔬果肉类、非食物写空字符串 \"\"。\n"
     "4. amount + unit = 这一行实际买到的食物总量: 「EGGS 18CT」买了 2 件 → 36 个; "
     "称重商品(1.37 lb @ 2.99/lb)→ 1.37 lb; 「MILK 1 GAL」→ 1 gal。"
@@ -126,7 +130,8 @@ RECEIPT_LINE_SCHEMA = {
         "package_size": {
             "type": "string",
             "description": (
-                "包装商品一包的净重 / 容量(如 \"52 fl oz\"、\"14 oz\"), 没印就按常见规格估; "
+                "包装商品一包的净重 / 容量(如 \"52 fl oz\"、\"14 oz\"), 没印就按常见规格估; 连包 / 多瓶装写"
+                "「个数 x 每个的规格」(如 \"4 x 4.83 oz\"); "
                 "散装称重的、非食物写空字符串"
             ),
         },

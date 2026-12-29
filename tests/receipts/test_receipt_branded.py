@@ -12,6 +12,7 @@ from app.ai.client import AiResult
 from app.core.config import get_settings
 from app.ingredients.models import Ingredient
 from app.inventory.models import InventoryItem
+from app.receipts import services
 from tests.factories import make_ingredient
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
@@ -472,3 +473,44 @@ async def test_manual_nutrition_and_rename(api_client, monkeypatch, branded_api)
     # 手填但没热量: 拒绝
     bad = {**label, "per100g": {"protein": 5}}
     assert (await client.post("/receipts", json={"lines": [line(bad)]})).status_code == 422
+
+
+async def test_multi_pack_counts_inner_packs(api_client, monkeypatch, branded_api):
+    """连包按小包入库: 泡面 4 连包 = 4 包; 再扫一次对上已有的, 还是 4 包。"""
+    client, db, _ = api_client
+    assert services._package_size("4 x 4.83 oz") == (Decimal("19.32"), "oz")
+    assert services._multi_pack("6 x 12 fl oz")[::2] == (6, "瓶")
+    assert services._multi_pack("14 oz") is None
+
+    noodles = {"raw_text": "NongShim Shin Toomba Ra", "kind": "food", "brand": "NongShim",
+               "names": {"en": "shin ramyun toomba"}, "package_size": "4 x 4.83 oz",
+               "quantity": 4, "total_price": 6.49,          # 件数 4 其实是 4 连包
+               "per100g": {"calories": 430, "protein": 9, "carbs": 60, "fat": 15}}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(noodles))
+    ln = (await _upload(client)).json()["lines"][0]
+    ni = ln["new_ingredient"]
+    assert (Decimal(ln["amount"]), ln["unit"], ln["amount_estimated"]) == (4, "包", True)
+    assert Decimal(ni["package_grams"]) == Decimal("136.9") and ni["package_estimated"]
+
+    def stock(draft):
+        return {"lines": [{"raw_text": "x", "kind": "food", "stock_in": {
+            "new_ingredient": draft, "input_amount": 4, "input_unit": "包",
+            "location": "pantry"}}]}
+    resp = await client.post("/receipts", json=stock(ni))
+    assert resp.status_code == 201, resp.text
+    ing = (await db.execute(
+        select(Ingredient).where(Ingredient.name.ilike("shin ramyun toomba")))).scalar_one()
+    assert ing.default_unit == "包" and ing.grams_per_unit == Decimal("136.90")
+
+    ln = (await _upload(client)).json()["lines"][0]
+    assert ln["ingredient_id"] == ing.id
+    assert (Decimal(ln["amount"]), ln["unit"]) == (4, "包")
+
+    # 查重复用了没有「包」的食材: 按克入库, 不报错
+    ing.default_unit, ing.grams_per_unit = "g", 1
+    ing.created_by_user_id, ing.visibility = None, "global"
+    await db.commit()
+    resp = await client.post("/receipts", json=stock(ni))
+    assert resp.status_code == 201, resp.text
+    items = (await client.get("/inventory")).json()
+    assert "547.6" in str(items)

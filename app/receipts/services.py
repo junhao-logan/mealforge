@@ -217,23 +217,27 @@ def _names_equal(ing: Ingredient, names: dict[str, str]) -> bool:
 # 前端 lib/units.js 里英文 box / bottle。
 PACKAGE_UNIT = "盒"
 LIQUID_PACKAGE_UNIT = "瓶"
-PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT)
+INNER_PACK_UNIT = "包"                      # 连包里的一小包(泡面 4 连包 → 4 包)
+PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT, INNER_PACK_UNIT)
 
 
 _PACKAGE_SIZE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b", re.IGNORECASE)
 _PINT_ML = Decimal("473.176")
+# 连包 / 多瓶装:「4 x 4.83 oz」= 4 小包, 每包 4.83 oz
+_MULTI_RE = re.compile(r"\b(\d{1,2})\s*[x×*]\s*(?=\d)", re.IGNORECASE)
 # 称重商品小票上写着「0.66 lb @ 1.29 USD/lb」: 量直接从原文读, 不靠模型
 _WEIGHED_RE = re.compile(r"(\d*\.?\d+)\s*(lbs?|kg|oz|g)\s*@", re.IGNORECASE)
 
 
 def _package_size(text: str | None) -> tuple[Decimal, str] | None:
     """模型给的 package_size(「52 fl oz」「14 oz」)→ (数, 单位); 认不出 → None。
-    pt 不在固定换算里, 这里折成 ml。"""
+    连包(「4 x 4.83 oz」)给总量。pt 不在固定换算里, 这里折成 ml。"""
     m = _PACKAGE_SIZE_RE.search(text or "")
     if not m:
         return None
-    n = Decimal(m.group(1))
+    multi = _MULTI_RE.match((text or "")[:m.start()] + "0")
+    n = Decimal(m.group(1)) * (int(multi.group(1)) if multi else 1)
     unit = re.sub(r"[.\s]+", " ", m.group(2).lower()).strip()
     unit = {"fl oz": "fl oz", "lbs": "lb"}.get(unit, unit)
     if unit == "pt":
@@ -256,6 +260,26 @@ def _ai_package(amount: Decimal | None, unit: str | None, count: Decimal):
     return (each, word) if Decimal(10) <= each < Decimal(100_000) else None
 
 
+def _multi_pack(text: str | None) -> tuple[int, Decimal, str] | None:
+    """连包「4 x 4.83 oz」→ (4, 一小包 136.9 克, 包); 饮料叫瓶。不是连包 → None。"""
+    m = _MULTI_RE.search(text or "")
+    n = int(m.group(1)) if m else 0
+    each = _package_size((text or "")[m.end():]) if n > 1 else None
+    grams = _ai_package(*each, Decimal(1)) if each else None
+    if grams is None:
+        return None
+    return n, grams[0], INNER_PACK_UNIT if grams[1] == PACKAGE_UNIT else grams[1]
+
+
+def _multi_unit_of(ing: Ingredient, multi: tuple[int, Decimal, str] | None) -> str | None:
+    """已有食材的包装单位说的是不是一小包(大小差不多)。是 → 那个单位, 按小包数入库;
+    不是(以前建的「1 盒 = 整个连包」)→ None。"""
+    if multi is None or ing.default_unit not in PACKAGE_UNITS:
+        return None
+    each = multi[1]
+    return ing.default_unit if each / 2 < ing.grams_per_unit < each * Decimal("1.5") else None
+
+
 def _package_count(quantity: Decimal | None) -> Decimal:
     """买了几盒 = 小票件数; 称重的 / 没写件数的按 1 盒。"""
     whole = quantity is not None and quantity >= 1 and quantity == quantity.to_integral_value()
@@ -266,6 +290,7 @@ async def _apply_branded(
     db: AsyncSession, user, out: dict, branded: usda.BrandedMatch, quantity: Decimal | None,
     ai_amount: Decimal | None = None, ai_unit: str | None = None,
     ai_package: tuple[Decimal, str] | None = None,
+    multi: tuple[int, Decimal, str] | None = None,
 ) -> bool:
     """品牌库对上了(I28): 之前建过同一商品 → 它排第一、high; 否则给「品牌商品」新食物草稿,
     没有库里完全对上的食材(high)时预选它(ingredient_id 置空, 前端就预选新食物)、算 medium。
@@ -284,8 +309,9 @@ async def _apply_branded(
         out["ingredient_id"], out["confidence"] = same.id, "high"
         out["new_ingredient"] = None
         if same.default_unit in PACKAGE_UNITS and same.default_unit in same.allowed_units:
-            out["amount"], out["unit"] = _package_count(quantity), same.default_unit
-            out["amount_estimated"] = False
+            inner = multi[0] if _multi_unit_of(same, multi) else 1
+            out["amount"], out["unit"] = _package_count(quantity) * inner, same.default_unit
+            out["amount_estimated"] = inner > 1
             return True
         # 之前建的没有盒 / 瓶单位(I28 修订 3 之前建的): 照旧按整包克数
         if branded.package_grams:
@@ -303,7 +329,10 @@ async def _apply_branded(
         if usda_grams and guess and not guess[0] / 2 <= usda_grams <= guess[0] * 2:
             # 品牌库那条是别的规格(实测: House Foods 豆腐配到 1190 g 的多盒装, 小票买的是单盒)
             usda_grams = None
-        if usda_grams:
+        if multi:                           # 连包: 按小包算, 1 包 = 一小包
+            package, estimated = multi[1:], True
+            count *= multi[0]
+        elif usda_grams:
             package, estimated = (usda_grams, PACKAGE_UNIT), False
         else:
             # 品牌库没写整包净重(Doritos、Fairlife 牛奶等常见): 用模型给的一包规格
@@ -371,10 +400,17 @@ async def _match_food_line(
     # 量没给全时用一包规格 × 件数(I28 修订 7): 没对上品牌库的包装商品(鲜蘑菇 8 oz)也不留空
     quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
     package_size = _package_size(_text(raw.get("package_size"), 40))
+    multi = _multi_pack(_text(raw.get("package_size"), 40))
     weighed = _WEIGHED_RE.search(_text(raw.get("raw_text"), 200) or "")
     if weighed and Decimal(weighed.group(1)) > 0:
         weight_unit = weighed.group(2).lower().replace("lbs", "lb")
         amount, unit, package_size = Decimal(weighed.group(1)), weight_unit, None
+        multi = None
+    if multi and quantity == multi[0]:
+        # 模型有时把「4 连包」写成件数 4: 单价 × 件数对不上金额就当买了 1 件
+        price, total = _dec(raw.get("unit_price")), _dec(raw.get("total_price"))
+        if price is None or total is None or abs(price * quantity - total) > Decimal("0.05"):
+            quantity = Decimal(1)
     # package_size 比 amount 可靠(实测 amount 常被填成「1 oz」「1 package」), 有就用它;
     # 只有按个 / 块数的量, 且食材支持这个单位(鸡蛋 36 个)才留着 amount
     measured = GRAM_UNITS | {"ml", *FIXED_CONVERSIONS["ml"]}
@@ -401,7 +437,9 @@ async def _match_food_line(
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id
-        if unit in chosen.allowed_units:
+        if from_package and (pack_unit := _multi_unit_of(chosen, multi)):
+            out["amount"], out["unit"] = _package_count(quantity) * multi[0], pack_unit
+        elif unit in chosen.allowed_units:
             out["amount"], out["unit"] = amount, unit
         else:
             # 单位对不上(模型写了 个 但食材按克记)→ 量没法换, 让用户填; 单位默认第一项
@@ -416,9 +454,16 @@ async def _match_food_line(
         if not candidates:
             gram_ok = unit in GRAM_UNITS
             out["amount"], out["unit"] = (amount, unit) if gram_ok else (None, "g")
+            if multi and out.get("new_ingredient") is not None:
+                ni = out["new_ingredient"]
+                _, ni.package_grams, ni.package_unit = multi
+                ni.package_estimated = not printed
+                out["amount"], out["unit"] = _package_count(quantity) * multi[0], multi[2]
     out["amount_estimated"] = amount_estimated and out.get("amount") is not None
     if branded is not None:
-        if await _apply_branded(db, user, out, branded, quantity, amount, unit, package_size):
+        if await _apply_branded(
+            db, user, out, branded, quantity, amount, unit, package_size, multi,
+        ):
             source = "branded"
     out["prediction"] = LinePrediction(
         ingredient_id=out.get("ingredient_id"),
@@ -718,6 +763,7 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
             db, user, ni.name, ni.per100g.model_dump() if ni.per100g else None,
             names=ni.names, usda_match=matches.get(k), created=created,
         )
+        _set_package_unit(ing, ni, user)
         new_ids[i] = ing.id
     for i, ni in new_lines.items():
         if ni.manual_nutrition:
@@ -752,9 +798,17 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         s = ln.stock_in
         if s is not None:
             ingredient_id = s.ingredient_id if s.ingredient_id is not None else new_ids[i]
+            amount, unit = s.input_amount, s.input_unit
+            ni = s.new_ingredient
+            if ni is not None and ni.package_grams and unit == (ni.package_unit or PACKAGE_UNIT):
+                # 查重后可能复用了没有「盒 / 包」单位的食材: 按整包克数入库
+                ing = await db.get(Ingredient, ingredient_id)
+                await attach_custom_units(db, user.id, [ing])
+                if unit not in ing.allowed_units:
+                    amount, unit = (amount * ni.package_grams).quantize(Decimal("0.1")), "g"
             item = await create_inventory_item(db, user.id, InventoryItemCreate(
-                ingredient_id=ingredient_id, input_amount=s.input_amount,
-                input_unit=s.input_unit, purchased_at=data.purchased_at,
+                ingredient_id=ingredient_id, input_amount=amount,
+                input_unit=unit, purchased_at=data.purchased_at,
                 expires_at=s.expires_at, location=s.location,
             ))
             row.ingredient_id = ingredient_id

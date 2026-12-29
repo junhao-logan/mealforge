@@ -144,6 +144,14 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
             )}
 
             {nutritionHint && <p className="mt-1 text-[11px] text-slate-400">{nutritionHint}</p>}
+            {!branded && isOn(NEW) && packageUnitOf(line) && (
+                <p className="mt-1 text-[11px] text-slate-400">
+                    {t(line.newIngredient.package_estimated ? 'receipt.packHintEst' : 'receipt.packHint', {
+                        unit: unitLabel(packageUnitOf(line)),
+                        amount: fmtAmount(line.newIngredient.package_grams, 'g'),
+                    })}
+                </p>
+            )}
 
             {editing && isOn(NEW) && (
                 <FoodEditPanel
