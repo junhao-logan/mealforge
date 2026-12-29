@@ -107,6 +107,20 @@ async def test_parse_branded_needs_most_product_words():
     assert usda.parse_branded(tofu, "House Foods", "tofu medium").fdc_id == "7"
 
 
+async def test_parse_branded_rejects_other_food_made_from_it():
+    """实测: First Street 鲜蘑菇配成了蘑菇意面酱。多出「sauce」→ 不要; 本来就买酱的照样对上。"""
+    sauce = _food(11, "HEARTY MUSHROOM PASTA SAUCE, HEARTY MUSHROOM", "First Street")
+    fresh = _food(12, "SLICED WHITE MUSHROOMS", "First Street")
+    assert usda.parse_branded({"foods": [sauce]}, "First Street", "mushrooms") is None
+    assert usda.parse_branded({"foods": [sauce, fresh]}, "First Street", "mushrooms").fdc_id == "12"
+    pick = usda.parse_branded({"foods": [sauce]}, "First Street", "mushroom pasta sauce")
+    assert pick.fdc_id == "11"
+    # 对上的词一样多 → 取多余词最少的
+    milk = {"foods": [_food(13, "DHA OMEGA-3 2% REDUCED FAT MILK", "Fairlife"),
+                      _food(14, "FAIRLIFE 2% REDUCED FAT MILK, 52 OZ", "Fairlife")]}
+    assert usda.parse_branded(milk, "Fairlife", "2% milk").fdc_id == "14"
+
+
 async def test_display_name_and_query():
     chips = usda.BrandedMatch("1", "DORITOS, TORTILLA CHIPS, NACHO CHEESE, NACHO CHEESE",
                               "Doritos", 500, 7, 60, 26)

@@ -39,7 +39,7 @@ DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v2:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
+BRANDED_CACHE_PREFIX = "usda:branded:v3:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
 MIN_COVERAGE = 0.6        # 商品名的词至少 60% 出现在记录描述里(3 个词要对上 2 个)
 
@@ -211,16 +211,30 @@ def _nutrients(food: dict) -> dict[int, float]:
     return values
 
 
+# 「做成了别的东西」的词: 描述里有、商品名里没有 → 不是同一种食物。
+# 实测(2026-12-28): First Street「mushrooms」(鲜蘑菇)配成了「HEARTY MUSHROOM PASTA SAUCE」——
+# 商品名只有一个词时, 覆盖率规则拦不住。只收成品类的词; chips / pasta / mix 这类
+# 小票名常省略的不收(「nacho cheese」→ Doritos Tortilla Chips 是对的)。写 _tokens 之后的单数形式。
+OTHER_FOOD_WORDS = frozenset({
+    "sauce", "soup", "bisque", "chowder", "stew", "gravy", "broth", "dip", "pizza", "ravioli",
+    "tortellini", "lasagna", "risotto", "casserole", "salad", "sandwich", "burrito", "burger",
+    "seasoning", "candy", "cookie", "cookies", "cake", "jam", "jelly",
+})
+
+
 def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatch | None:
     """在品牌库搜索结果里挑一条: 牌子必须对上(brandName / brandOwner / 描述里有这个牌子),
     商品名的词至少 MIN_COVERAGE 出现在描述里(实测: Tastee Choice「jumbo breaded shrimp」只对上
     「SHRIMP FRIED RICE」的 1/3 → 不要; Alexia 薯条不能配成 Sweet Potato Bisque Soup 的 2/4),
-    再挑对上词最多的(并列取 USDA 排序靠前的)。宁可退回通用做法也不拿错。没有热量的记录跳过。"""
+    描述里不能多出 OTHER_FOOD_WORDS(鲜蘑菇 ≠ 蘑菇意面酱);
+    再挑对上词最多的, 并列取多余的词最少的(「2% milk」优先普通款而不是 DHA 款),
+    还并列取 USDA 排序靠前的。宁可退回通用做法也不拿错。没有热量的记录跳过。"""
     want = _squash(brand)
     if not want:
         return None
     product_words = _tokens(product or "")
-    best, best_score = None, -1
+    ignore = _tokens(brand)
+    best, best_score = None, None
     for food in payload.get("foods") or []:
         if food.get("fdcId") is None:
             continue
@@ -232,10 +246,15 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
         calories = next((values[i] for i in ENERGY_PRIORITY if i in values), None)
         if calories is None:
             continue
-        score = len(product_words & _tokens(description))
-        if product_words and score < MIN_COVERAGE * len(product_words):
+        words = _tokens(_SIZE_RE.sub(" ", description))
+        hits = len(product_words & words)
+        if product_words and hits < MIN_COVERAGE * len(product_words):
             continue
-        if score > best_score:
+        extra = words - product_words - ignore
+        if product_words and extra & OTHER_FOOD_WORDS:
+            continue
+        score = (hits, -len(extra))
+        if best_score is None or score > best_score:
             best_score = score
             best = BrandedMatch(
                 fdc_id=str(food["fdcId"]),
