@@ -33,6 +33,8 @@ from app.ai.services import (
     _import_usda_portions,
     _ingredient_palette,
     _prefetch_usda,
+    new_ingredient_names,
+    usda_query,
 )
 from app.core.config import get_settings
 from app.core.errors import AppError
@@ -132,7 +134,7 @@ def _per100g(v) -> Per100g | None:
         "calories": _dec(v.get("calories"), lo=Decimal(0), hi=Decimal(900)),
         **{k: _dec(v.get(k), lo=Decimal(0), hi=Decimal(100)) for k in ("protein", "carbs", "fat")},
     }
-    return Per100g(**vals) if any(x is not None for x in vals.values()) else None
+    return Per100g(**vals) if any(vals.values()) else None      # 全 0 = 模型没估(必填时填的)
 
 
 # ── 限流 ──
@@ -373,7 +375,15 @@ async def _match_food_line(
     if weighed and Decimal(weighed.group(1)) > 0:
         weight_unit = weighed.group(2).lower().replace("lbs", "lb")
         amount, unit, package_size = Decimal(weighed.group(1)), weight_unit, None
-    from_package = package_size is not None and not (amount and unit)
+    # package_size 比 amount 可靠(实测 amount 常被填成「1 oz」「1 package」), 有就用它;
+    # 只有按个 / 块数的量, 且食材支持这个单位(鸡蛋 36 个)才留着 amount
+    measured = GRAM_UNITS | {"ml", *FIXED_CONVERSIONS["ml"]}
+    counted = bool(
+        amount and unit and unit not in measured
+        and candidates and unit in candidates[0].allowed_units
+    )
+    from_package = package_size is not None and not counted
+    printed = _package_size(_text(raw.get("raw_text"), 200)) == package_size
     if from_package:
         amount, unit = package_size[0] * _package_count(quantity), package_size[1]
         fits = candidates[0].allowed_units if candidates else GRAM_UNITS
@@ -387,7 +397,7 @@ async def _match_food_line(
         source = "ai" if candidates[0].id == ai_id else "search"
     out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
     amount_estimated = bool(amount) and not weighed and (
-        from_package or raw.get("amount_is_estimate") is True)
+        not printed if from_package else raw.get("amount_is_estimate") is True)
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id
@@ -541,6 +551,24 @@ async def _prefetch_branded(raw_lines: list[dict]) -> dict[int, usda.BrandedMatc
     return {i: m for i, m in zip(todo, found, strict=True) if m is not None}
 
 
+async def _attach_usda(lines: list[DraftLine]) -> None:
+    """没对上食材库和品牌库的新食物, 扫描时就查 USDA 通用库(I28 修订 9): 核对页能看到营养
+    来自哪条记录。查询名与确认时一致, 确认时命中同一份缓存。"""
+    todo: list[tuple[NewIngredientDraft, str]] = []
+    for ln in lines:
+        ni = ln.new_ingredient
+        if ni is None or ni.fdc_id is not None:
+            continue
+        query = usda_query(ni.name, new_ingredient_names(ni.name, ni.names, None))
+        if query:
+            todo.append((ni, query))
+    found = await asyncio.gather(*(usda.lookup_strict(q) for _, q in todo))
+    for (ni, _), match in zip(todo, found, strict=True):
+        if match is not None:
+            ni.usda_description = match.description[:300]
+            ni.per100g = _per100g(match.per100g())
+
+
 async def _build_draft(
     db: AsyncSession, user, ti: dict, log: AiGenerationLog, palette_ids: set[int],
     language: str | None, today: date,
@@ -580,6 +608,7 @@ async def _build_draft(
         lines.append(DraftLine.model_validate(line))
     if not lines:
         return None
+    await _attach_usda(lines)
 
     tax, total = _money(ti.get("tax")), _money(ti.get("total"))
     lines_total, reconciled = _reconcile(lines, tax, total)
@@ -636,7 +665,7 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
     matches = await _prefetch_usda(db, user, [
         {"ingredient_id": None, "new_name": new_lines[i].name, "names": new_lines[i].names}
         for i in order
-    ], None)
+    ], None, lookup=usda.lookup_strict)
     created: list[Ingredient] = []
     new_ids: dict[int, int] = {}
     for k, i in enumerate(order):

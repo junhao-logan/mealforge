@@ -14,7 +14,8 @@ export const NEW_FOOD_UNITS = ['g', 'kg', 'lb', 'oz']
 export const PACKAGE_UNIT = '盒'
 const GRAMS_PER = { g: 1, kg: 1000, lb: 453.592, oz: 28.3495 }
 
-// 有把握的(名字对上 / AI 从清单里挑的)默认勾上; 没对上的等用户选了再勾(Logan 2026-12-28)
+// 有把握的(名字对上 / AI 从清单里挑的)默认勾上; 库里没有的默认建成新食物, 也勾上
+// (Logan 2026-12-28 改: 名字基本都认得对, 不想要的点「不加入」)。连名字都没认出来的不勾
 const CONFIDENT = new Set(['high', 'medium'])
 
 export function isConfident(line) {
@@ -29,9 +30,10 @@ export function initLines(draft) {
         const confident = isConfident(ln)
         // 低把握也先放上最像的那个(或「新食物」), 只是不勾
         const choice = ln.ingredient_id ?? (ln.new_ingredient ? NEW : null)
+        const named = Object.values(ln.names || {}).some(Boolean)
         return {
             ...base,
-            checked: confident && choice != null,
+            checked: choice === NEW ? named || confident : confident && choice != null,
             choice,
             picked: null,                  // 搜索选中的食材(不在候选里时)
             // 「建成新食物」用的名字: 草稿给的, 或用户在搜索框里输入后点「建成新食物」

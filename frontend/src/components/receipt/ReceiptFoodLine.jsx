@@ -49,6 +49,17 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
         ? localName(line.newIngredient.name, line.newIngredient.names)
         : ''
 
+    // 新食物的营养从哪来: 扫描时已在 USDA 通用库查过; 没对上就是 AI 估算。
+    // 用户自己在搜索框新建的名字还没查过, 不显示
+    const ni = line.newIngredient
+    let nutritionHint = null
+    if (isOn(NEW) && !branded && ni && ni === raw.new_ingredient) {
+        const kcal = ni.per100g?.calories != null ? Math.round(Number(ni.per100g.calories)) : null
+        if (ni.usda_description) nutritionHint = t('receipt.nutritionUsda', { name: ni.usda_description, kcal })
+        else if (kcal != null) nutritionHint = t('receipt.nutritionAi', { kcal })
+        else nutritionHint = t('receipt.nutritionNone')
+    }
+
     const border = error ? 'border-red-300' : !line.checked ? 'border-amber-300 bg-amber-50/40' : 'border-slate-200'
 
     // 「不加入」的行折叠成一行, 可以撤销(Logan 2026-12-28)
@@ -123,6 +134,8 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                         : t('receipt.brandedHint')}
                 </p>
             )}
+
+            {nutritionHint && <p className="mt-1 text-[11px] text-slate-400">{nutritionHint}</p>}
 
             {searching && (
                 <SearchPanel

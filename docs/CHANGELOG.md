@@ -1269,3 +1269,12 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ai/receipt_tool.py`：`names`、`location`、`shelf_life_days` 必填；产品名写全
 - `app/ops/check_branded.py`：加 3 个拉面样例，只列有词重合的记录
 - 测试 431 → 433
+
+## 2026-12-28 — 小票匹配要准确，核对页显示营养来源（I28 修订 9）
+
+- `app/ai/usda.py`：品牌商品每个词都要对上；新增 `lookup_strict` / `parse_strict`（通用库，对不上就不要）；去复数改进
+- `app/receipts/services.py`：`_attach_usda` 扫描时查通用库；数量优先用 `package_size`
+- `app/ai/receipt_tool.py`：`per100g` 必填
+- 前端：新食物默认选中；下面显示营养来自哪条 USDA 记录，或 AI 估算
+- `app/ops/check_branded.py`：加通用库样例
+- 测试 433 → 436

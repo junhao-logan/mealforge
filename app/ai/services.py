@@ -296,9 +296,13 @@ async def _import_usda_portions(db, created: list[Ingredient]) -> None:
         await import_builtin_units(db, refs, portions)
 
 
-async def _prefetch_usda(db, user, lines: list[dict], language: str | None) -> dict[int, object]:
+async def _prefetch_usda(
+    db, user, lines: list[dict], language: str | None, *, lookup=None,
+) -> dict[int, object]:
     """对本菜谱里「查重没命中」的新食材并行查 USDA(E2)→ {配料行下标: UsdaMatch | None}。
-    先查重再查 USDA: 命中库里的食材(最常见, 如内置种子)不必花一次外部调用。"""
+    先查重再查 USDA: 命中库里的食材(最常见, 如内置种子)不必花一次外部调用。
+    lookup 不传 = usda.lookup; 小票传 usda.lookup_strict(对不上就不要, 与核对页显示的一致)。"""
+    lookup = lookup or usda.lookup
     todo: dict[int, str] = {}
     for i, ln in enumerate(lines):
         if ln.get("ingredient_id") is not None:
@@ -311,7 +315,7 @@ async def _prefetch_usda(db, user, lines: list[dict], language: str | None) -> d
             todo[i] = q
     if not todo:
         return {}
-    results = await asyncio.gather(*(usda.lookup(q) for q in todo.values()))
+    results = await asyncio.gather(*(lookup(q) for q in todo.values()))
     return dict(zip(todo.keys(), results, strict=True))
 
 

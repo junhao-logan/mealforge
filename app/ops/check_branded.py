@@ -56,9 +56,25 @@ SAMPLES = [
 ]
 
 
+# 通用库(lookup_strict)的样例: 前面的该对上生的那条, 最后几个不该对上
+GENERIC = [
+    "mushrooms", "mung beans", "napa cabbage", "red onions", "tomatoes", "almonds", "shrimp",
+    "2% milk", "heavy whipping cream", "beer", "shin ramyun toomba", "jumbo breaded shrimp",
+    "sweet potato waffle fries",
+]
+
+
 async def main() -> None:
     s = get_settings()
     print("usda key set:", bool(s.usda_api_key), "timeout:", s.usda_timeout_seconds)
+    print("generic:")
+    for name in GENERIC:
+        try:
+            m = usda.parse_strict(await usda._search_strict(name), name)
+        except Exception as e:  # noqa: BLE001
+            print(f"  {name} FAILED {type(e).__name__}")
+            continue
+        print(f"  {name} -> {f'{m.fdc_id} {m.description} {m.calories}' if m else None}")
     print("samples:")
     for brand, product in SAMPLES:
         print(f"  {brand} / {product}")

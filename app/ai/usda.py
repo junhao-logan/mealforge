@@ -38,10 +38,10 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
+STRICT_CACHE_PREFIX = "usda:strict:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v5:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
+BRANDED_CACHE_PREFIX = "usda:branded:v6:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
-MIN_COVERAGE = 0.6        # 商品名的词至少 60% 出现在记录描述里(3 个词要对上 2 个)
 
 
 def _auth(settings) -> dict:
@@ -185,10 +185,26 @@ def _squash(s: str) -> str:
 _RAMEN_WORDS = frozenset({"ramen", "ramyun", "ramyeon", "ramyum", "noodle"})
 
 
+def _singular(w: str) -> str:
+    """粗略去复数, 两边一致就行: potatoes → potato, berries → berry, peaches → peach。"""
+    if len(w) <= 3 or not w.endswith("s") or w.endswith("ss"):
+        return w
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    return w[:-2] if w.endswith(("oes", "ches", "shes")) else w[:-1]
+
+
+# 只说包装 / 大小的词, 对不上不影响是不是同一种食物(「Doritos party size」)
+FORMAT_WORDS = frozenset({
+    "party", "size", "family", "value", "pack", "package", "packaged", "can", "box", "bag",
+    "bottle", "carton", "jumbo", "large", "big", "fresh", "frozen",
+})
+
+
 def _tokens(s: str) -> set[str]:
     """名字里的词(小写, 去掉复数 s), 比商品名用。「2%」整个算一个词: 牛奶靠它区分脂肪含量。"""
     words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", (s or "").lower())
-    singular = (w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if len(w) > 1)
+    singular = (_singular(w) for w in words if len(w) > 1)
     return {"ramen" if w in _RAMEN_WORDS else w for w in singular}
 
 
@@ -223,7 +239,8 @@ def _nutrients(food: dict) -> dict[int, float]:
 OTHER_FOOD_WORDS = frozenset({
     "sauce", "soup", "bisque", "chowder", "stew", "gravy", "broth", "dip", "pizza", "ravioli",
     "tortellini", "lasagna", "risotto", "casserole", "salad", "sandwich", "burrito", "burger",
-    "seasoning", "candy", "cookie", "cookies", "cake", "jam", "jelly",
+    "seasoning", "candy", "cookie", "cooky", "cake", "jam", "jelly",
+    "chocolate", "strawberry", "vanilla",
     # 加工过的同一种东西: 罐头蘑菇叫「MUSHROOMS PIECES & STEMS」
     "stem", "canned", "pickled", "marinated", "stuffed", "dried", "dehydrated",
 })
@@ -231,15 +248,17 @@ OTHER_FOOD_WORDS = frozenset({
 
 def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatch | None:
     """在品牌库搜索结果里挑一条: 牌子必须对上(brandName / brandOwner / 描述里有这个牌子),
-    商品名的词至少 MIN_COVERAGE 出现在描述里(实测: Tastee Choice「jumbo breaded shrimp」只对上
-    「SHRIMP FRIED RICE」的 1/3 → 不要; Alexia 薯条不能配成 Sweet Potato Bisque Soup 的 2/4),
+    商品名的每个词(FORMAT_WORDS 除外)都要出现在描述里 —— 口味、品种对不上就不要(Logan
+    2026-12-28「要准确」: 辛拉面 Toomba 不能配成原味辛拉面, 裹粉大虾不能配成椰子虾);
     描述里不能多出 OTHER_FOOD_WORDS(鲜蘑菇 ≠ 蘑菇意面酱);
-    再挑对上词最多的, 并列取多余的词最少的(「2% milk」优先普通款而不是 DHA 款),
-    还并列取 USDA 排序靠前的。宁可退回通用做法也不拿错。没有热量的记录跳过。"""
+    剩下的取多余的词最少的(「2% milk」优先普通款而不是 DHA 款), 并列取 USDA 排序靠前的。
+    没有热量的记录跳过。"""
     want = _squash(brand)
     if not want:
         return None
-    product_words = _tokens(product or "")
+    product_words = _tokens(product or "") - FORMAT_WORDS
+    if not product_words:
+        return None                         # 只知道牌子, 挑哪条都是猜
     ignore = _tokens(brand)
     best, best_score = None, None
     for food in payload.get("foods") or []:
@@ -254,16 +273,15 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
         if calories is None:
             continue
         words = _tokens(_SIZE_RE.sub(" ", description))
-        hits = len(product_words & words)
-        if product_words and hits < MIN_COVERAGE * len(product_words):
+        if not product_words <= words:
             continue
         extra = words - product_words - ignore
         other = extra & OTHER_FOOD_WORDS
         if "ramen" in product_words:
             other -= {"soup"}               # 方便面包装上就叫「NOODLE SOUP」
-        if product_words and other:
+        if other:
             continue
-        score = (hits, -len(extra))
+        score = -len(extra)
         if best_score is None or score > best_score:
             best_score = score
             best = BrandedMatch(
@@ -316,6 +334,81 @@ async def branded_lookup(brand: str | None, product: str | None) -> BrandedMatch
         match = parse_branded(await _search_branded(query), brand, product)
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
         logger.warning("USDA branded lookup failed for %r: %s", query, e)
+        return None
+    await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
+    return match
+
+
+# ── 通用食材, 要准确(小票, I28 修订 9)──
+#
+# lookup 直接拿搜索第一条, 搜「shin ramyun toomba」也会返回点什么。小票上的名字五花八门,
+# 核对页又要把配到的记录给用户看, 所以这里多取几条、按词挑, 对不上就 None(退回 AI 估算)。
+
+# USDA 描述先写大类再写食物(「Nuts, almonds」「Crustaceans, shrimp」), 这些开头不算别的食物
+_CATEGORY_WORDS = frozenset({
+    "nut", "seed", "spice", "fish", "crustacean", "mollusk", "beverage", "alcoholic", "cereal",
+    "snack",
+})
+# 食材做成的另一种东西(「Spices, onion powder」「Potato flour」)
+_DERIVED_WORDS = OTHER_FOOD_WORDS | {"powder", "juice", "flour", "oil", "ring", "bread"}
+# 做熟的 / 发芽的: 有生的就不选
+_PREPARED_WORDS = frozenset({
+    "cooked", "boiled", "fried", "roasted", "baked", "steamed", "grilled", "microwaved",
+    "sprouted", "frozen", "heated", "prepared", "drained",
+})
+
+
+def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
+    """在通用库(Foundation + SR Legacy)结果里挑一条: 名字的每个词都要在描述里, 描述开头得是
+    这种食物, 不能是加工品; 然后优先没做熟的、写明 raw 的、最常见的白色款(「mushrooms」→
+    「Mushrooms, white, raw」)、多余词最少的。都不合适 → None。"""
+    want = _tokens(name) - FORMAT_WORDS
+    if not want:
+        return None
+    best, best_score = None, None
+    for food in payload.get("foods") or []:
+        description = str(food.get("description") or "")
+        words, head = _tokens(description), _tokens(description.split(",")[0])
+        extra = words - want
+        if not want <= words or extra & _DERIVED_WORDS:
+            continue
+        if not head & (want | _CATEGORY_WORDS):
+            continue
+        match = parse_first_food({"foods": [food]})
+        if match is None:
+            continue
+        score = (not extra & _PREPARED_WORDS, "raw" in words, "white" in words, -len(extra))
+        if best_score is None or score > best_score:
+            best, best_score = match, score
+    return best
+
+
+async def _search_strict(query: str) -> dict:
+    """真调 API 搜通用库, 取 50 条来挑(测试里 monkeypatch 掉)。"""
+    settings = get_settings()
+    async with httpx.AsyncClient(timeout=settings.usda_timeout_seconds) as client:
+        resp = await client.post(
+            SEARCH_URL,
+            headers=_auth(settings),
+            json={"query": query, "dataType": DATA_TYPES, "pageSize": 50},
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+
+async def lookup_strict(name: str | None) -> UsdaMatch | None:
+    """同 lookup, 但对不上就 None, 不拿搜索第一条凑数。"""
+    if not name or not get_settings().usda_api_key:
+        return None
+    query = normalize_name(name)
+    key = STRICT_CACHE_PREFIX + query
+    cached = await cache_get(redis_client, key)
+    if cached is not None:
+        return UsdaMatch(**cached) if cached else None
+    try:
+        match = parse_strict(await _search_strict(query), query)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
+        logger.warning("USDA strict lookup failed for %r: %s", query, e)
         return None
     await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
     return match

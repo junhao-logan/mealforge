@@ -87,7 +87,8 @@ RECEIPT_SYSTEM_PROMPT = (
     "一盒豆腐 ≈ 14 oz), 估一个净重 / 容量并把 amount_is_estimate 写 true; 完全猜不到就不填。"
     "给了 ingredient_id 时 unit 必须是清单里该食材的单位之一; 否则用 g / kg / lb / oz / "
     "ml / l / gal / qt / fl oz / 个 之一。看不出量就不填 amount。\n"
-    "5. 清单里没有的食物行, 估一下每 100 g 的营养(per100g), 给了 ingredient_id 的不用。\n"
+    "5. per100g: 清单里没有的食物行都要估每 100 g 的营养(按这个具体商品估, 如泡面按干面饼 + "
+    "调料包); 给了 ingredient_id 的和非食物, 四项都写 0。\n"
     "6. location: 买回来通常放哪(fridge / freezer / pantry); shelf_life_days: 按这个位置"
     "大概能放几天(整数, 每个食物行都估一个; 非食物写 0)。\n"
     "7. purchased_at: 两位数年份(12/24/26)按【今天】所在的年代理解(= 2026), "
@@ -140,10 +141,11 @@ RECEIPT_LINE_SCHEMA = {
         "unit": {"type": "string", "description": "amount 的单位(见规则 4)"},
         "per100g": {
             "type": "object",
-            "description": "仅清单外的食物行: 估算每 100 g 营养",
+            "description": "清单外的食物: 估算每 100 g 营养; 其他行四项写 0",
             "properties": {
                 "calories": _NUM, "protein": _NUM, "carbs": _NUM, "fat": _NUM,
             },
+            "required": ["calories", "protein", "carbs", "fat"],
         },
         "location": {"type": "string", "enum": ["fridge", "freezer", "pantry"]},
         "shelf_life_days": {
@@ -153,6 +155,7 @@ RECEIPT_LINE_SCHEMA = {
     },
     "required": [
         "raw_text", "kind", "names", "brand", "package_size", "location", "shelf_life_days",
+        "per100g",
     ],
 }
 
