@@ -14,8 +14,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
-    chosenIngredient, fmtMoney, isConfident, NEW, NEW_FOOD_UNITS, skipLine, undoChoice, unskipLine,
-    withChoice,
+    chosenIngredient, fmtMoney, isConfident, NEW, skipLine, undoChoice, unitsFor, unskipLine,
+    withChoice, withNewFoodUnit,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
 
@@ -114,7 +114,11 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
             </div>
 
             {branded && isOn(NEW) && (
-                <p className="mt-1 text-[11px] text-slate-400">{t('receipt.brandedHint')}</p>
+                <p className="mt-1 text-[11px] text-slate-400">
+                    {line.newIngredient.package_grams
+                        ? t('receipt.brandedHintBox', { amount: fmtAmount(line.newIngredient.package_grams, 'g') })
+                        : t('receipt.brandedHint')}
+                </p>
             )}
 
             {searching && (
@@ -143,9 +147,9 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                             <select
                                 className="rounded-md border border-slate-300 px-2 py-1.5 text-sm"
                                 value={line.unit}
-                                onChange={(e) => set({ unit: e.target.value })}
+                                onChange={(e) => onChange(withNewFoodUnit(line, e.target.value))}
                             >
-                                {NEW_FOOD_UNITS.map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
+                                {unitsFor(line).map((u) => <option key={u} value={u}>{unitLabel(u)}</option>)}
                             </select>
                         )}
                         {amountEstimated && <EstTag />}

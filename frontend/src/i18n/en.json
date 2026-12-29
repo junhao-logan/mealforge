@@ -177,7 +177,8 @@
     "aiThinks": "Looks like: {{name}}",
     "newFood": "New food: {{name}}",
     "brandedFood": "Brand: {{name}}",
-    "brandedHint": "Nutrition from the package label; amount prefilled from the package weight",
+    "brandedHint": "Nutrition from the package label",
+    "brandedHintBox": "Nutrition from the package label · 1 box = whole package, {{amount}}",
     "search": "Search",
     "estimated": "Estimate"
   },

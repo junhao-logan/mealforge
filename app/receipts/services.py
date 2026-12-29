@@ -209,13 +209,15 @@ def _names_equal(ing: Ingredient, names: dict[str, str]) -> bool:
     return any(normalize_name(n) in mine for n in names.values())
 
 
-def _package_amount(branded: usda.BrandedMatch, quantity: Decimal | None) -> Decimal | None:
-    """品牌商品的入库量 = 整包净重 × 件数(称重的 / 没写件数的按 1 件)。没有整包净重 → None。"""
-    if not branded.package_grams:
-        return None
+# 知道整包净重的品牌商品, 以「盒」为单位入库(1 盒 = 整包净重): 用户想的是「买了 1 盒」,
+# 不是「623 克」(Logan 2026-12-28)。前端 lib/units.js 里「盒」英文显示 box。
+PACKAGE_UNIT = "盒"
+
+
+def _package_count(quantity: Decimal | None) -> Decimal:
+    """买了几盒 = 小票件数; 称重的 / 没写件数的按 1 盒。"""
     whole = quantity is not None and quantity >= 1 and quantity == quantity.to_integral_value()
-    count = quantity if whole else 1
-    return (Decimal(str(branded.package_grams)) * count).quantize(Decimal("0.1"))
+    return quantity if whole else Decimal(1)
 
 
 async def _apply_branded(
@@ -231,13 +233,16 @@ async def _apply_branded(
             Ingredient.nutrition_ref_fdc_id == branded.fdc_id, visible_to(user.id),
         ).order_by(Ingredient.id).limit(1)
     )).scalar_one_or_none()
-    amount = _package_amount(branded, quantity)
     if same is not None:
         await attach_custom_units(db, user.id, [same])
         others = [c for c in out["candidates"] if c.id != same.id]
         out["candidates"] = [same, *others][:MAX_CANDIDATES]
         out["ingredient_id"], out["confidence"] = same.id, "high"
         out["new_ingredient"] = None
+        if PACKAGE_UNIT in same.allowed_units:
+            out["amount"], out["unit"] = _package_count(quantity), PACKAGE_UNIT
+            out["amount_estimated"] = False
+            return True
     else:
         zh, en = names.get("zh"), branded.display_name()[:200]
         out["new_ingredient"] = NewIngredientDraft(
@@ -250,8 +255,9 @@ async def _apply_branded(
         if out["confidence"] == "high":
             return False                    # 库里完全对上的照旧预选; 品牌商品只是备选, 量不动
         out["ingredient_id"], out["confidence"] = None, "medium"
-    if amount is not None:
-        out["amount"], out["unit"], out["amount_estimated"] = amount, "g", False
+    if branded.package_grams:
+        out["amount"], out["unit"] = _package_count(quantity), PACKAGE_UNIT
+        out["amount_estimated"] = False
     elif out.get("unit") not in GRAM_UNITS:
         out["amount"], out["unit"] = None, "g"
     return True
@@ -571,6 +577,12 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
             db, user, ni.name, p100, names=ni.names, usda_match=match, created=created,
             branded=True,
         )
+        # 1 盒 = 整包净重, 作为这个食物的展示单位(D4 default_unit, 单位下拉框第一项)。
+        # 只改自己的、还是克的: 不动内置食材, 也不盖掉用户改过的
+        if (ni.package_grams and ni.package_grams < 100_000
+                and ing.created_by_user_id == user.id and ing.default_unit == "g"):
+            ing.default_unit = PACKAGE_UNIT
+            ing.grams_per_unit = ni.package_grams.quantize(Decimal("0.01"))
         new_ids[i] = ing.id
     await _import_usda_portions(db, created)
 
