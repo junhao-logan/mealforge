@@ -49,6 +49,16 @@ class NewIngredientDraft(BaseModel):
     # 此时 per100g 就是它的营养。确认时按同一规则重查(有缓存), 不信前端带回来的这个字段
     usda_description: str | None = Field(default=None, max_length=300)
     package_estimated: bool = False          # 整包净重是 AI 按常见规格估的(品牌库没写)
+    # 用户在核对页照包装填的营养(I29): per100g 就是它, 不再查 USDA、不用 AI 估的
+    manual_nutrition: bool = False
+    # 用户只改了名字: 改名前的英文名, 确认时仍按它查 USDA, 和核对页显示的营养一致
+    usda_name: str | None = Field(default=None, max_length=200)
+
+    @model_validator(mode="after")
+    def _manual_needs_calories(self):
+        if self.manual_nutrition and (self.per100g is None or self.per100g.calories is None):
+            raise ValueError("manual_nutrition requires per100g.calories")
+        return self
 
 
 class LinePrediction(BaseModel):

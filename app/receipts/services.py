@@ -632,6 +632,48 @@ async def _build_draft(
 
 # ── 2. 确认 ──
 
+def _set_package_unit(ing: Ingredient, ni: NewIngredientDraft, user) -> None:
+    """1 盒 = 整包净重, 作为这个食物的展示单位(D4 default_unit, 单位下拉框第一项)。
+    只改自己的、还是克的: 不动内置食材, 也不盖掉用户改过的。"""
+    if (ni.package_grams and ni.package_grams < 100_000
+            and ing.created_by_user_id == user.id and ing.default_unit == "g"):
+        ing.default_unit = ni.package_unit or PACKAGE_UNIT
+        ing.grams_per_unit = ni.package_grams.quantize(Decimal("0.01"))
+
+
+async def _manual_ingredient(db: AsyncSession, user, ni: NewIngredientDraft) -> Ingredient:
+    """用户照包装填了营养(I29): 以填的为准。自己已有同名、营养也一样的就复用
+    (一张小票两行同一商品); 营养不一样就新建, 不改旧食物(会影响已有菜谱)。
+    nutrition_source 留空 = 用户手填。"""
+    p = ni.per100g
+    values = {
+        "per_100g_calories": p.calories.quantize(Decimal("0.1")),
+        **{f"per_100g_{k}": None if v is None else v.quantize(Decimal("0.01"))
+           for k, v in (("protein", p.protein), ("carbs", p.carbs), ("fat", p.fat))},
+    }
+    norm = normalize_name(ni.name)
+    ing = (await db.execute(
+        select(Ingredient).where(
+            Ingredient.name_normalized == norm,
+            Ingredient.created_by_user_id == user.id,
+            Ingredient.nutrition_basis_unit == "g",
+            Ingredient.nutrition_basis_amount == 100,
+            *(getattr(Ingredient, k).is_not_distinct_from(v) for k, v in values.items()),
+        ).order_by(Ingredient.id).limit(1)
+    )).scalar_one_or_none()
+    if ing is None:
+        ing = Ingredient(
+            name=ni.name.strip(), name_normalized=norm,
+            name_i18n=new_ingredient_names(ni.name, ni.names, None),
+            source="user", visibility="private", created_by_user_id=user.id,
+            default_unit="g", grams_per_unit=Decimal("1"),
+            nutrition_basis_unit="g", nutrition_basis_amount=Decimal("100"), **values,
+        )
+        db.add(ing)
+        await db.flush()
+    return ing
+
+
 async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt:
     """存小票 + 每一行; 带 stock_in 的食物行同时入库(批次 purchased_at = 小票日期)。
     新食物先全部建好(查重 → USDA → AI 估算), 再导 USDA 份量, 最后入库 ——
@@ -661,9 +703,11 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         if ln.stock_in is not None and ln.stock_in.new_ingredient is not None
     }
     # 品牌商品(I28)不查通用库: 营养来自包装营养表(草稿里给的), 按 fdc_id 查重
-    order = [i for i in new_lines if new_lines[i].fdc_id is None]
+    # 手填营养的(I29)两个库都不查
+    order = [i for i, ni in new_lines.items() if ni.fdc_id is None and not ni.manual_nutrition]
     matches = await _prefetch_usda(db, user, [
-        {"ingredient_id": None, "new_name": new_lines[i].name, "names": new_lines[i].names}
+        {"ingredient_id": None, "new_name": new_lines[i].name, "names": new_lines[i].names,
+         "usda_name": new_lines[i].usda_name}
         for i in order
     ], None, lookup=usda.lookup_strict)
     created: list[Ingredient] = []
@@ -676,6 +720,11 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
         )
         new_ids[i] = ing.id
     for i, ni in new_lines.items():
+        if ni.manual_nutrition:
+            ing = await _manual_ingredient(db, user, ni)
+            _set_package_unit(ing, ni, user)
+            new_ids[i] = ing.id
+            continue
         if ni.fdc_id is None:
             continue
         p100 = ni.per100g.model_dump() if ni.per100g else {}
@@ -687,12 +736,7 @@ async def create_receipt(db: AsyncSession, user, data: ReceiptCreate) -> Receipt
             db, user, ni.name, p100, names=ni.names, usda_match=match, created=created,
             branded=True,
         )
-        # 1 盒 = 整包净重, 作为这个食物的展示单位(D4 default_unit, 单位下拉框第一项)。
-        # 只改自己的、还是克的: 不动内置食材, 也不盖掉用户改过的
-        if (ni.package_grams and ni.package_grams < 100_000
-                and ing.created_by_user_id == user.id and ing.default_unit == "g"):
-            ing.default_unit = ni.package_unit or PACKAGE_UNIT
-            ing.grams_per_unit = ni.package_grams.quantize(Decimal("0.01"))
+        _set_package_unit(ing, ni, user)
         new_ids[i] = ing.id
     await _import_usda_portions(db, created)
 
