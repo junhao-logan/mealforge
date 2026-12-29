@@ -177,7 +177,8 @@
     "aiThinks": "看起来是：{{name}}",
     "newFood": "新食物：{{name}}",
     "brandedFood": "品牌：{{name}}",
-    "brandedHint": "营养来自包装营养表，数量按整包重量预填",
+    "brandedHint": "营养来自包装营养表",
+    "brandedHintBox": "营养来自包装营养表 · 1 盒 = 整包 {{amount}}",
     "search": "搜索",
     "estimated": "估算"
   },

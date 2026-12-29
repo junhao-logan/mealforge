@@ -7,10 +7,12 @@
 //   数字        = 已有食材的 id(候选或搜索选中的)
 //   NEW         = 建成新食物(用草稿里的 new_ingredient, 确认时后端查重 → USDA → AI 估算)
 //   null        = 还没选
-// 新食物按克建(D-AI10), 所以只给克系单位。
+// 新食物按克建(D-AI10), 所以只给克系单位; 知道整包净重的品牌商品再加「盒」(1 盒 = 整包, 排第一)。
 
 export const NEW = 'new'
 export const NEW_FOOD_UNITS = ['g', 'kg', 'lb', 'oz']
+export const PACKAGE_UNIT = '盒'
+const GRAMS_PER = { g: 1, kg: 1000, lb: 453.592, oz: 28.3495 }
 
 // 有把握的(名字对上 / AI 从清单里挑的)默认勾上; 没对上的等用户选了再勾(Logan 2026-12-28)
 const CONFIDENT = new Set(['high', 'medium'])
@@ -51,7 +53,9 @@ export function chosenIngredient(line) {
 
 // 某一选择下可用的单位
 export function unitsFor(line) {
-    if (line.choice === NEW) return NEW_FOOD_UNITS
+    if (line.choice === NEW) {
+        return line.newIngredient?.package_grams ? [PACKAGE_UNIT, ...NEW_FOOD_UNITS] : NEW_FOOD_UNITS
+    }
     const ing = chosenIngredient(line)
     return ing?.allowed_units?.length ? ing.allowed_units : ['g']
 }
@@ -69,6 +73,14 @@ export function withChoice(line, choice, extra = {}) {
         next.amount = ''
     }
     return next
+}
+
+// 新食物换单位: 按克换算填好的量(1 盒 → 623 克), 不让「1」从 1 盒变成 1 克; 换不了就原样
+export function withNewFoodUnit(line, unit) {
+    const per = (u) => (u === PACKAGE_UNIT ? Number(line.newIngredient?.package_grams) : GRAMS_PER[u])
+    const from = per(line.unit), to = per(unit), n = Number(line.amount)
+    if (!line.amount || !(n > 0) || !from || !to) return { ...line, unit }
+    return { ...line, unit, amount: String(Math.round((n * from / to) * 100) / 100) }
 }
 
 // 再点一下已选中的: 退回点之前的样子; 没有「之前」(草稿预选的)就变成没选、不入库

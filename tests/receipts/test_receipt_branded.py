@@ -176,7 +176,8 @@ async def test_parse_offers_branded_product_and_confirm_creates_it(
     assert ni["fdc_id"] == "2" and ni["brand"] == "Alexia" and Decimal(ni["package_grams"]) == 567
     assert ni["names"] == {"en": "Alexia Sweet potato waffle fries", "zh": "Alexia 红薯华夫薯条"}
     assert Decimal(ni["per100g"]["calories"]) == 150
-    assert Decimal(alexia["amount"]) == Decimal("1134.0") and alexia["unit"] == "g"
+    # 知道整包净重 → 按「盒」: 小票 2 件 = 2 盒(1 盒 = 567 g)
+    assert Decimal(alexia["amount"]) == 2 and alexia["unit"] == "盒"
     assert alexia["amount_estimated"] is False
     assert [c["id"] for c in alexia["candidates"]] == [potato.id]      # 通用的留作备选
     assert alexia["prediction"]["source"] == "branded" and alexia["prediction"]["fdc_id"] == "2"
@@ -185,7 +186,7 @@ async def test_parse_offers_branded_product_and_confirm_creates_it(
     body = {"lines": [{
         "raw_text": alexia["raw_text"], "kind": "food", "total_price": "11.98",
         "prediction": alexia["prediction"],
-        "stock_in": {"new_ingredient": ni, "input_amount": "1134", "input_unit": "g",
+        "stock_in": {"new_ingredient": ni, "input_amount": "2", "input_unit": "盒",
                      "location": "freezer"},
     }]}
     resp = await client.post("/receipts", json=body)
@@ -198,12 +199,15 @@ async def test_parse_offers_branded_product_and_confirm_creates_it(
     item = (await db.execute(
         select(InventoryItem).where(InventoryItem.ingredient_id == ing.id))).scalar_one()
     assert item.quantity_grams == Decimal("1134")
+    assert ing.default_unit == "盒" and ing.grams_per_unit == Decimal("567")
+    assert item.input_unit == "盒"
 
     # 同一商品再买一次: 识别时直接对上之前建的(high), 确认时也按 fdc_id 复用, 不重复建
     resp = await _upload(client)
     again = resp.json()["lines"][0]
     assert again["ingredient_id"] == ing.id and again["confidence"] == "high"
     assert again["new_ingredient"] is None and again["prediction"]["source"] == "branded"
+    assert Decimal(again["amount"]) == 2 and again["unit"] == "盒"   # 之前建的也按盒
     resp = await client.post("/receipts", json=body)
     assert resp.status_code == 201
     assert len((await db.execute(by_fdc)).all()) == 1
