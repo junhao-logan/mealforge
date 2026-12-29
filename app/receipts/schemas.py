@@ -42,7 +42,10 @@ class NewIngredientDraft(BaseModel):
     per100g: Per100g | None = None
     fdc_id: str | None = Field(default=None, max_length=20, pattern=r"^[0-9]+$")
     brand: str | None = Field(default=None, max_length=100)
-    package_grams: Decimal | None = Field(default=None, gt=0, le=100_000)   # 整包净重, 显示用
+    package_grams: Decimal | None = Field(default=None, gt=0, le=100_000)   # 整包净重(克)
+    # 整包的单位词: 盒(固体) / 瓶(液体); 确认时设成新食物的展示单位, 1 个 = package_grams
+    package_unit: Literal["盒", "瓶"] | None = None
+    package_estimated: bool = False          # 整包净重是 AI 按常见规格估的(品牌库没写)
 
 
 class LinePrediction(BaseModel):

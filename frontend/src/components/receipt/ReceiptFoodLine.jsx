@@ -14,7 +14,7 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
-    chosenIngredient, fmtMoney, isConfident, NEW, skipLine, undoChoice, unitsFor, unskipLine,
+    chosenIngredient, fmtMoney, isConfident, NEW, packageUnitOf, skipLine, undoChoice, unitsFor, unskipLine,
     withChoice, withNewFoodUnit,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
@@ -96,7 +96,7 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                             ? t('receipt.brandedFood', { name: newName })
                             : t('receipt.newFood', { name: newName })}
                         {branded && line.newIngredient.package_grams && (
-                            <span className="opacity-70">· {fmtAmount(line.newIngredient.package_grams, 'g')}</span>
+                            <span className="opacity-70">· {line.newIngredient.package_estimated ? '≈' : ''}{fmtAmount(line.newIngredient.package_grams, 'g')}</span>
                         )}
                     </Chip>
                 )}
@@ -116,7 +116,10 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
             {branded && isOn(NEW) && (
                 <p className="mt-1 text-[11px] text-slate-400">
                     {line.newIngredient.package_grams
-                        ? t('receipt.brandedHintBox', { amount: fmtAmount(line.newIngredient.package_grams, 'g') })
+                        ? t(line.newIngredient.package_estimated ? 'receipt.brandedHintBoxEst' : 'receipt.brandedHintBox', {
+                            unit: unitLabel(packageUnitOf(line)),
+                            amount: fmtAmount(line.newIngredient.package_grams, 'g'),
+                        })
                         : t('receipt.brandedHint')}
                 </p>
             )}

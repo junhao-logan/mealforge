@@ -246,3 +246,38 @@ async def test_usda_key_goes_in_header_not_url(monkeypatch):
         await usda._search_branded("+alexia fries")
     assert seen[0].headers["X-Api-Key"] == "secret-key"
     assert "secret-key" not in str(seen[0].url) and "secret-key" not in str(err.value)
+
+
+async def test_no_package_weight_uses_ai_estimate_as_bottle(api_client, monkeypatch, branded_api):
+    """品牌库没写整包净重(Fairlife 牛奶): 用模型估的量折成一瓶多少克, 按「瓶」预填、标估算;
+    确认后新食物的展示单位是瓶。估不出的照旧让用户填克。"""
+    client, db, user = api_client
+    branded_api["responses"]["+fairlife 2% milk"] = {"foods": [
+        _food(9, "FAIRLIFE 2% REDUCED FAT MILK", "Fairlife", kcal=50)]}
+    branded_api["responses"]["+first +street heavy whipping cream"] = {"foods": [
+        _food(10, "FIRST STREET HEAVY WHIPPING CREAM", "First Street", kcal=340)]}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        {"raw_text": "Fairlife 2% Milk", "kind": "food", "total_price": 5.49, "quantity": 1,
+         "brand": "Fairlife", "names": {"en": "2% milk"}, "amount": 52, "unit": "fl oz",
+         "amount_is_estimate": True},
+        {"raw_text": "First Street Heavy Whip", "kind": "food", "total_price": 4.99,
+         "brand": "First Street", "names": {"en": "heavy whipping cream"}},
+    ))
+    milk, cream = (await _upload(client)).json()["lines"]
+    ni = milk["new_ingredient"]
+    assert ni["package_unit"] == "瓶" and ni["package_estimated"] is True
+    assert Decimal(ni["package_grams"]) == Decimal("1537.8")          # 52 fl oz ≈ 1538 ml ≈ g
+    assert Decimal(milk["amount"]) == 1 and milk["unit"] == "瓶" and milk["amount_estimated"]
+    assert cream["new_ingredient"]["package_grams"] is None and cream["amount"] is None
+    assert cream["unit"] == "g"
+
+    body = {"lines": [{
+        "raw_text": milk["raw_text"], "kind": "food", "total_price": "5.49",
+        "stock_in": {"new_ingredient": ni, "input_amount": "1", "input_unit": "瓶",
+                     "location": "fridge"},
+    }]}
+    resp = await client.post("/receipts", json=body)
+    assert resp.status_code == 201, resp.text
+    ing = (await db.execute(
+        select(Ingredient).where(Ingredient.nutrition_ref_fdc_id == "9"))).scalar_one()
+    assert ing.default_unit == "瓶" and ing.grams_per_unit == Decimal("1537.8")

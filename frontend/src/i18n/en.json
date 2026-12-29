@@ -178,7 +178,8 @@
     "newFood": "New food: {{name}}",
     "brandedFood": "Brand: {{name}}",
     "brandedHint": "Nutrition from the package label",
-    "brandedHintBox": "Nutrition from the package label · 1 box = whole package, {{amount}}",
+    "brandedHintBox": "Nutrition from the package label · 1 {{unit}} = whole package, {{amount}}",
+    "brandedHintBoxEst": "Nutrition from the package label · 1 {{unit}} ≈ {{amount}} (AI estimate of the package size)",
     "search": "Search",
     "estimated": "Estimate"
   },
