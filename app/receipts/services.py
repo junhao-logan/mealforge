@@ -63,7 +63,8 @@ from app.receipts.schemas import (
 AI_LOG_KIND = "receipt"
 FALLBACK_LOG_KIND = "receipt_fallback"     # 系统自己决定的重读, 不算用户的次数
 SIZES_LOG_KIND = "receipt_sizes"           # 按价格反推规格的那次调用, 也不算
-SIZES_TIMEOUT_SECONDS = 8                  # 平时约 2 秒; 模型繁忙时不让用户干等
+SIZES_TIMEOUT_SECONDS = 6                  # 平时约 2 秒; 偶尔一次卡很久, 换一次请求通常就好
+SIZES_ATTEMPTS = 2
 PRICE_KEEP = Decimal("0.25")               # 原来估的规格, 常识价格差这么多以内就不换
 PRICE_MAX_GAP = Decimal("0.5")             # 最接近的也差一半以上: 价格不可信, 不换
 RETRY_DELAY_SECONDS = 1.0
@@ -228,6 +229,7 @@ PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT, INNER_PACK_UNIT)
 _PACKAGE_SIZE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b", re.IGNORECASE)
 _PINT_ML = Decimal("473.176")
+_PACKAGED_RE = re.compile(r"\b(?:package|pkg)\b", re.IGNORECASE)
 # 连包 / 多瓶装:「4 x 4.83 oz」= 4 小包, 每包 4.83 oz
 _MULTI_RE = re.compile(r"\b(\d{1,2})\s*[x×*]\s*(?=\d)", re.IGNORECASE)
 # 称重商品小票上写着「0.66 lb @ 1.29 USD/lb」: 量直接从原文读, 不靠模型
@@ -375,6 +377,8 @@ async def _match_food_line(
     """一条食物行 → 候选 / 把握 / 预选的量和单位 / 新食物草稿。
     branded = 这一行在 USDA 品牌库对上的商品(I28, 事先并行查好)。"""
     names = _names(raw.get("names"))
+    if names.get("zh"):
+        names["zh"] = re.sub(r"[（(]包装[）)]$", "", names["zh"]).strip() or names["zh"]
     candidates: list[Ingredient] = []
     confidence = "none"
 
@@ -395,6 +399,9 @@ async def _match_food_line(
             candidates.append(ing)
     if confidence == "none":
         confidence = found_conf
+    if names.get("zh") and _PACKAGED_RE.search(_text(raw.get("raw_text"), 200) or ""):
+        # 原文写了 Package: 中文名标出来(「豆芽（包装）」, Logan)。搜完再加, 不影响匹配
+        names["zh"] = f"{names['zh']}（包装）"
 
     await attach_custom_units(db, user.id, candidates)
     amount = _dec(raw.get("amount"), lo=Decimal(0), hi=Decimal(100_000))
@@ -425,6 +432,8 @@ async def _match_food_line(
     counted = bool(
         amount and unit and unit not in measured
         and candidates and unit in candidates[0].allowed_units
+        # 实测: 「14 oz」的豆腐被写成 14 块 —— 数字照抄了规格, 不是个数
+        and not (package_size and amount == package_size[0])
     )
     from_package = package_size is not None and not counted
     printed = _package_size(_text(raw.get("raw_text"), 200)) == package_size
@@ -648,11 +657,20 @@ async def _price_packages(db: AsyncSession, user, raw_lines: list[dict]) -> None
     )
     entry = {"user_id": user.id, "kind": SIZES_LOG_KIND, "model": get_settings().gemini_model,
              "prompt": message}
-    try:
-        result = await asyncio.wait_for(
-            ai_client.generate_package_options_raw(message), SIZES_TIMEOUT_SECONDS)
-    except (ai_client.AiError, TimeoutError) as e:
-        db.add(AiGenerationLog(**entry, status="failed", error_message=str(e) or "timeout"))
+    result, error = None, ""
+    for _ in range(SIZES_ATTEMPTS):
+        try:
+            result = await asyncio.wait_for(
+                ai_client.generate_package_options_raw(message), SIZES_TIMEOUT_SECONDS)
+            break
+        except TimeoutError:
+            error = "timeout"
+        except ai_client.AiError as e:
+            error = str(e)
+            if not e.retryable:
+                break
+    if result is None:
+        db.add(AiGenerationLog(**entry, status="failed", error_message=error))
         await db.commit()
         return
     db.add(AiGenerationLog(
