@@ -5,6 +5,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.assistant.mcp_server import install_mcp
 from app.core.config import get_settings
 from app.core.error_handlers import install_error_handlers
 from app.health.router import router as health_router
@@ -36,7 +37,8 @@ def freeze_startup_heap() -> int:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     freeze_startup_heap()   # 所有模块和路由都已加载完, 冻结一次即可
-    yield
+    async with mcp_lifespan():
+        yield
 
 
 app = FastAPI(title="MealForge API", version="0.1.0", lifespan=lifespan)
@@ -61,6 +63,7 @@ app.include_router(meal_plans_router)
 app.include_router(inventory_router)
 app.include_router(shopping_router)
 app.include_router(receipts_router)
+mcp_lifespan = install_mcp(app, settings.mcp_resource_url, settings.clerk_issuer)   # D-AI13
 
 
 @app.get("/")

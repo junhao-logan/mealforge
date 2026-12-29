@@ -70,6 +70,10 @@ class Settings(BaseSettings):
     usda_api_key: str = ""
     usda_timeout_seconds: float = 3.0
 
+    # --- MCP(D-AI13): 让用户自己的 AI(Claude / ChatGPT)读自己的 MealForge 数据 ---
+    # MCP 接口的完整公网地址(含 /mcp), 也是 OAuth token 的 aud。空 = 功能关闭, 路由不存在。
+    mcp_resource_url: str = ""
+
     @model_validator(mode="after")
     def _require_azp_allowlist_in_production(self) -> "Settings":
         """生产环境 azp 白名单不能为空(fail-closed, DEP13 / BACKLOG F3)。
