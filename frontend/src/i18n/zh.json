@@ -102,6 +102,14 @@
     "emptyMine": "还没有自己创建的食材",
     "emptyAll": "暂无食材",
     "nutritionPreview": "{{cal}} 千卡 / {{basis}} {{unit}}",
+    "kcalPer": "{{cal}} 千卡/{{basis}}",
+    "nutritionUnknown": "营养未知",
+    "macrosPer": "每 {{basis}}：蛋白 {{protein}} · 碳水 {{carbs}} · 脂肪 {{fat}}",
+    "totalKcal": "现有的一共约 {{kcal}} 千卡",
+    "editNutrition": "改营养",
+    "editNutritionTitle": "改营养：{{name}}",
+    "editNutritionHint": "照包装填：先填每份多少，再填这一份的营养。保存后，用到它的菜谱也会重新计算。",
+    "servingOf": "每份多少（{{unit}}）",
     "quantity": "数量",
     "quantityPh": "例如 500",
     "expiryOptional": "过期日期(可选)",
@@ -459,7 +467,9 @@
       "unit_limit": "一个食物最多只能加 {{max}} 个单位。",
       "unit_not_found": "这个单位已经不存在了。",
       "unit_needs_amount": "{{name}} 的热量未知，没法按营养算出单位大小，请直接填换算量。",
-      "unit_nutrition_mismatch": "填的营养和 {{name}} 的比例对不上，可能是另一种食物。"
+      "unit_nutrition_mismatch": "填的营养和 {{name}} 的比例对不上，可能是另一种食物。",
+      "not_editable": "{{name}} 是内置食材，大家共用，不能改营养。",
+      "nutrition_too_high": "按每 100 克算，数字太大了，请检查每份的克数。"
     },
     "recipe": {
       "not_found": "菜谱不存在（#{{id}}）。"

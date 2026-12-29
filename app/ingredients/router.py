@@ -1,12 +1,15 @@
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, Query, Response
+from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.dependencies import get_current_user
+from app.core.cache import invalidate_all_summaries
 from app.core.database import get_db
 from app.core.errors import AppError
+from app.core.redis import get_redis
 from app.ingredients.access import (
     FUZZY_THRESHOLD,
     ensure_visible_ingredients,
@@ -22,6 +25,7 @@ from app.ingredients.access import (
 from app.ingredients.models import Ingredient, IngredientUnit
 from app.ingredients.schemas import (
     IngredientCreate,
+    IngredientNutritionUpdate,
     IngredientRead,
     IngredientUnitCreate,
     IngredientUnitSize,
@@ -32,6 +36,7 @@ from app.ingredients.units import (
     derive_amount_from_nutrition,
 )
 from app.inventory.models import IngredientLastUsed
+from app.recipes.services import recompute_variants_using
 from app.users.models import User
 
 router = APIRouter(prefix="/ingredients", tags=["ingredients"])
@@ -190,6 +195,55 @@ async def create_ingredient(
 async def _visible_ingredient(db: AsyncSession, user: User, ingredient_id: int) -> Ingredient:
     """取一个当前用户看得见的食材(已挂好自定义单位), 不可见 → 404。"""
     return (await ensure_visible_ingredients(db, user.id, [ingredient_id]))[ingredient_id]
+
+
+@router.put("/{ingredient_id}/nutrition", response_model=IngredientRead)
+async def update_ingredient_nutrition(
+    ingredient_id: int,
+    payload: IngredientNutritionUpdate,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis = Depends(get_redis),
+) -> Ingredient:
+    """照包装改自己食材的营养(I30)。内置食材大家共用, 不能改 → 403。
+    换算到食材原来的营养基准存(多数是每 100 g); 来源变成「用户手填」(None)。
+    nutrition_ref_fdc_id 留着: 再扫到同一个品牌商品还靠它认出来。
+    菜谱的营养是缓存列(D6), 同一事务里把用到它的都重算, 再清每日汇总缓存。"""
+    ing = await _visible_ingredient(db, user, ingredient_id)
+    if ing.created_by_user_id != user.id:
+        raise AppError(
+            403, "ingredient.not_editable", f"'{ing.name}' is built in and cannot be edited",
+            name=ing.name, name_i18n=ing.name_i18n or {},
+        )
+    basis = ing.nutrition_basis_amount or Decimal("100")
+    per_basis = {
+        k: None if (v := getattr(payload, k)) is None else v * basis / payload.amount
+        for k in ("calories", "protein", "carbs", "fat")
+    }
+    macros = [v for k, v in per_basis.items() if k != "calories" and v is not None]
+    # 按克 / 毫升的: 每 100 g 不可能超过 900 千卡、三大营养加起来不超过 100 g(留一点四舍五入)
+    by_mass = ing.nutrition_basis_unit in ("g", "ml")
+    limit = basis / 100 if by_mass else None
+    too_high = limit is not None and (
+        per_basis["calories"] > 900 * limit
+        or any(v > 100 * limit for v in macros) or sum(macros) > 110 * limit
+    )
+    # 列宽: Numeric(6,1) / Numeric(5,2)
+    if too_high or per_basis["calories"] >= 99999 or any(v >= 999 for v in macros):
+        raise AppError(
+            422, "ingredient.nutrition_too_high", "Nutrition values are too high for this amount",
+            name=ing.name, name_i18n=ing.name_i18n or {},
+        )
+    ing.per_100g_calories = round(per_basis["calories"], 1)
+    for k in ("protein", "carbs", "fat"):
+        v = per_basis[k]
+        setattr(ing, f"per_100g_{k}", None if v is None else round(v, 2))
+    ing.nutrition_source = None
+    await db.flush()
+    await recompute_variants_using(db, ing.id)
+    await db.commit()
+    await invalidate_all_summaries(redis, user.id)
+    return await _visible_ingredient(db, user, ingredient_id)
 
 
 def _unit_size(ing: Ingredient, payload: IngredientUnitSize) -> tuple[Decimal, str, dict | None]:

@@ -45,6 +45,10 @@ ERROR_CODES: dict[str, str] = {
     "ingredient.unit_nutrition_mismatch": (
         "填的营养与食材比例对不上(E1); params: name, name_i18n, amount, unit, mismatched"
     ),
+    "ingredient.not_editable": "内置食材不能改营养(I30); params: name, name_i18n",
+    "ingredient.nutrition_too_high": (
+        "按每 100 g 算超过了可能的上限, 多半是每份克数填错(I30); params: name, name_i18n"
+    ),
     # ---- 菜谱 ----
     "recipe.not_found": "菜谱不存在或不可见; params: id",
     "recipe_variant.not_found": "菜谱做法不存在或不可见; params: id",

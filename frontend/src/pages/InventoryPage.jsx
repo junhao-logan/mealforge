@@ -10,6 +10,7 @@ import { AddInventoryDialog } from '@/components/inventory/AddInventoryDialog'
 import { EditInventoryDialog } from '@/components/inventory/EditInventoryDialog'
 import { IngredientGroupCard } from '@/components/inventory/IngredientGroupCard'
 import { MealReservationDialog } from '@/components/inventory/MealReservationDialog'
+import { NutritionEditDialog } from '@/components/inventory/NutritionEditDialog'
 import { ReceiptFilePicker } from '@/components/receipt/ReceiptFilePicker'
 import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
@@ -45,6 +46,7 @@ export function InventoryPage() {
     const { call } = useApi()
     const [editItem, setEditItem] = useState(null)
     const [mealId, setMealId] = useState(null)
+    const [nutritionId, setNutritionId] = useState(null)      // 正在改营养的食材(I30)
     const [expanded, setExpanded] = useState(() => new Set())
     const [freeFirst, setFreeFirst] = useState(readFreeFirst)
     const navigate = useNavigate()
@@ -186,6 +188,9 @@ export function InventoryPage() {
                                             onEdit={setEditItem}
                                             onDelete={handleDelete}
                                             onOpenMeal={setMealId}
+                                            nutrition={ingInfo(g.ingredient_id).nutrition}
+                                            unit={ingInfo(g.ingredient_id).unit}
+                                            onEditNutrition={() => setNutritionId(g.ingredient_id)}
                                         />
                                     ))
                                 )}
@@ -201,6 +206,14 @@ export function InventoryPage() {
                 name={editItem ? nameOf(editItem.ingredient_id) : ''}
                 ingredient={editItem ? ingInfo(editItem.ingredient_id) : null}
                 onClose={() => setEditItem(null)}
+            />
+
+            {/* 改食材营养(I30) */}
+            <NutritionEditDialog
+                ingredientId={nutritionId}
+                name={nutritionId != null ? nameOf(nutritionId) : ''}
+                info={nutritionId != null ? ingInfo(nutritionId) : null}
+                onClose={() => setNutritionId(null)}
             />
 
             {/* 餐次明细 + 选择批次 */}

@@ -56,6 +56,16 @@ class IngredientUnitCreate(IngredientUnitSize):
         return v
 
 
+class IngredientNutritionUpdate(BaseModel):
+    """改自己食材的营养(I30): 照包装填, 每 amount 个规范单位(克 / 毫升 / 块)含多少。
+    热量必填; 其他没填 = 未知。"""
+    amount: Decimal = Field(gt=0, le=Decimal("100000"))
+    calories: Decimal = Field(ge=0, le=100000)
+    protein: Decimal | None = Field(default=None, ge=0, le=100000)
+    carbs: Decimal | None = Field(default=None, ge=0, le=100000)
+    fat: Decimal | None = Field(default=None, ge=0, le=100000)
+
+
 class IngredientRead(BaseModel):
     # from_attributes=True: 允许直接把 SQLAlchemy ORM 对象塞进来转换,
     # 不用手动 .dict() —— 跟 UserRead 一致

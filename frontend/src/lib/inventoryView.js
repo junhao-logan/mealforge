@@ -60,6 +60,13 @@ export function makeAmountFmt(brief) {
     }
 }
 
+// 手上这些一共多少千卡(I30); 热量未知 → null
+export function totalKcal(nutrition, total) {
+    const basis = Number(nutrition?.basis_amount)
+    if (nutrition?.calories == null || !(basis > 0)) return null
+    return Math.round(Number(nutrition.calories) * Number(total) / basis)
+}
+
 // 'YYYY-MM-DD' → 本地日期(避免 UTC 解析差一天)
 export function parseDate(s) {
     return s ? new Date(s + 'T00:00:00') : null

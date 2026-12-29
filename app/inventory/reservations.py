@@ -197,6 +197,7 @@ async def compute_reservations(
     ingredients = await ingredient_briefs(
         db, {b.ingredient_id for b in batches} | {i for per in lines.values() for i in per},
         units_for=user_id, with_units=with_units,
+        with_nutrition_for=user_id if with_units else None,
     )
     if with_units:
         await attach_display_units(db, user_id, ingredients)
