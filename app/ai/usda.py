@@ -39,7 +39,7 @@ DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v3:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
+BRANDED_CACHE_PREFIX = "usda:branded:v4:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
 MIN_COVERAGE = 0.6        # 商品名的词至少 60% 出现在记录描述里(3 个词要对上 2 个)
 
@@ -182,8 +182,8 @@ def _squash(s: str) -> str:
 
 
 def _tokens(s: str) -> set[str]:
-    """名字里的词(小写, 去掉复数 s), 比商品名用。"""
-    words = re.findall(r"[a-z0-9]+", (s or "").lower())
+    """名字里的词(小写, 去掉复数 s), 比商品名用。「2%」整个算一个词: 牛奶靠它区分脂肪含量。"""
+    words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", (s or "").lower())
     return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if len(w) > 1}
 
 
@@ -219,6 +219,8 @@ OTHER_FOOD_WORDS = frozenset({
     "sauce", "soup", "bisque", "chowder", "stew", "gravy", "broth", "dip", "pizza", "ravioli",
     "tortellini", "lasagna", "risotto", "casserole", "salad", "sandwich", "burrito", "burger",
     "seasoning", "candy", "cookie", "cookies", "cake", "jam", "jelly",
+    # 加工过的同一种东西: 罐头蘑菇叫「MUSHROOMS PIECES & STEMS」
+    "stem", "canned", "pickled", "marinated", "stuffed", "dried", "dehydrated",
 })
 
 

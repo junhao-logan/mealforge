@@ -1253,6 +1253,6 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 ## 2026-12-28 — 品牌商品不再配成同牌子的加工品（I28 修订 6）
 
-- `app/ai/usda.py`：`OTHER_FOOD_WORDS` + 并列时取多余词最少的；缓存前缀 v3
+- `app/ai/usda.py`：`OTHER_FOOD_WORDS` + 并列时取多余词最少的；「2%」算一个词；罐头 / 腌 / 干制品也排除；缓存前缀 v4
 - `app/ops/check_branded.py`：固定样例加 3 个
 - 测试 429 → 430

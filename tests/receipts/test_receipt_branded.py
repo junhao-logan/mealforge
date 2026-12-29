@@ -115,8 +115,11 @@ async def test_parse_branded_rejects_other_food_made_from_it():
     assert usda.parse_branded({"foods": [sauce, fresh]}, "First Street", "mushrooms").fdc_id == "12"
     pick = usda.parse_branded({"foods": [sauce]}, "First Street", "mushroom pasta sauce")
     assert pick.fdc_id == "11"
-    # 对上的词一样多 → 取多余词最少的
-    milk = {"foods": [_food(13, "DHA OMEGA-3 2% REDUCED FAT MILK", "Fairlife"),
+    canned = _food(15, "MUSHROOMS PIECES & STEMS", "First Street")
+    assert usda.parse_branded({"foods": [canned]}, "First Street", "mushrooms") is None
+    # 对上的词一样多 → 取多余词最少的; 「2%」要对上, 不能拿没写脂肪含量的
+    milk = {"foods": [_food(16, "MILK, ULTRA-FILTERED", "Fairlife"),
+                      _food(13, "DHA OMEGA-3 2% REDUCED FAT MILK", "Fairlife"),
                       _food(14, "FAIRLIFE 2% REDUCED FAT MILK, 52 OZ", "Fairlife")]}
     assert usda.parse_branded(milk, "Fairlife", "2% milk").fdc_id == "14"
 
