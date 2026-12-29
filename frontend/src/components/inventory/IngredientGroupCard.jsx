@@ -1,17 +1,20 @@
 // src/components/inventory/IngredientGroupCard.jsx
 // A4: 同一储存区的同一食材合并成一张卡片。收起显示汇总; 展开按过期顺序列批次,
 // 每批拆成「未预留」+「被哪个计划的哪一餐预留多少」。点餐次行 → 打开餐次明细弹窗。
+// I30: 收起时一行热量 + 来源; 展开显示蛋白 / 碳水 / 脂肪和总热量, 自己建的食材可以改营养。
 // E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 总量后附「≈ 规范单位量」。
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
+import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 import { Card } from '@/components/ui/card'
 import { daysUntil, expiryColor, expiryLabel } from '@/lib/expiry'
+import { fmtAmount, totalKcal } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 
 export function IngredientGroupCard({
     group, name, fmt, shortfall, entriesById, expanded, onToggle,
-    freeFirst, onEdit, onDelete, onOpenMeal,
+    freeFirst, onEdit, onDelete, onOpenMeal, nutrition, unit, onEditNutrition,
 }) {
     const { t } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
@@ -32,6 +35,17 @@ export function IngredientGroupCard({
                         : <ChevronRight className="mt-0.5 h-4 w-4 text-slate-500" />}
                     <div>
                         <div className="font-medium text-slate-900">{name}</div>
+                        {nutrition && (
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600">
+                                {nutrition.calories != null
+                                    ? t('inventory.kcalPer', {
+                                        cal: Number(nutrition.calories),
+                                        basis: fmtAmount(nutrition.basis_amount, unit),
+                                    })
+                                    : t('inventory.nutritionUnknown')}
+                                <NutritionSourceBadge source={nutrition.source} />
+                            </div>
+                        )}
                         <div className="mt-0.5 text-xs text-slate-600">
                             {totalCanonical
                                 ? t('inventory.totalApprox', { amount: amt(group.total), canonical: totalCanonical })
@@ -64,6 +78,12 @@ export function IngredientGroupCard({
             {/* 展开: 按过期顺序的批次 */}
             {expanded && (
                 <div className="mt-2 space-y-2 border-t border-slate-900/10 pt-2">
+                    {nutrition && (
+                        <NutritionRow
+                            nutrition={nutrition} unit={unit} total={group.total}
+                            onEdit={onEditNutrition}
+                        />
+                    )}
                     {group.batches.map((b, i) => (
                         <BatchRow
                             key={b.id} batch={b} index={i} amt={amt}
@@ -74,6 +94,35 @@ export function IngredientGroupCard({
                 </div>
             )}
         </Card>
+    )
+}
+
+// 展开后的营养详情(I30)
+function NutritionRow({ nutrition, unit, total, onEdit }) {
+    const { t } = useTranslation()
+    const g = (v) => (v != null ? `${Number(v)} g` : '—')
+    const kcal = totalKcal(nutrition, total)
+    return (
+        <div className="flex items-start justify-between gap-2 rounded-md bg-white/50 p-2 text-xs text-slate-700">
+            <div className="space-y-0.5">
+                <div>
+                    {t('inventory.macrosPer', {
+                        basis: fmtAmount(nutrition.basis_amount, unit),
+                        protein: g(nutrition.protein), carbs: g(nutrition.carbs), fat: g(nutrition.fat),
+                    })}
+                </div>
+                {kcal != null && <div className="text-slate-500">{t('inventory.totalKcal', { kcal })}</div>}
+            </div>
+            {nutrition.editable && (
+                <button
+                    type="button"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-50"
+                    onClick={onEdit}
+                >
+                    <Pencil className="h-3 w-3" /> {t('inventory.editNutrition')}
+                </button>
+            )}
+        </div>
     )
 }
 

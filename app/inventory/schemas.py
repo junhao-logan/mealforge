@@ -103,6 +103,17 @@ class ShortfallRow(BaseModel):
     amount: Decimal
 
 
+class NutritionBrief(BaseModel):
+    """食材营养(I30): 每 basis_amount 个规范单位(多数是每 100 g)。None = 未知。"""
+    calories: Decimal | None
+    protein: Decimal | None
+    carbs: Decimal | None
+    fat: Decimal | None
+    basis_amount: Decimal
+    source: str | None         # usda / usda_branded / ai_estimate / None(手填或未知)
+    editable: bool             # 自己建的才能改
+
+
 class IngredientBrief(BaseModel):
     name: str
     name_i18n: dict[str, str] = Field(default_factory=dict)   # I18N-3 译名, 前端按语言挑
@@ -112,6 +123,7 @@ class IngredientBrief(BaseModel):
     display_unit: str | None = None
     unit_options: list[IngredientUnitRead] = Field(default_factory=list)
     allowed_units: list[str] = Field(default_factory=list)
+    nutrition: NutritionBrief | None = None
 
 
 class ReservationsRead(BaseModel):

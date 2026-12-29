@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.core.errors import AppError
 from app.ingredients.models import Ingredient
@@ -98,6 +99,21 @@ def compute_variant_nutrition(variant: RecipeVariant) -> None:
     # nutrition_computed_at 用 DB 时间, 这里用 Python now 也可; 简单起见标记已算
     from datetime import datetime
     variant.nutrition_computed_at = datetime.now(UTC)
+
+
+async def recompute_variants_using(db: AsyncSession, ingredient_id: int) -> None:
+    """食材的营养改了(I30): 重算所有用到它的做法的缓存列。不 commit。
+    只有自己建的私有食材能改, 所以涉及的都是本人的菜谱。"""
+    variants = (await db.execute(
+        select(RecipeVariant)
+        .where(RecipeVariant.id.in_(
+            select(RecipeIngredient.recipe_variant_id)
+            .where(RecipeIngredient.ingredient_id == ingredient_id)
+        ))
+        .options(selectinload(RecipeVariant.ingredients).selectinload(RecipeIngredient.ingredient))
+    )).scalars().all()
+    for v in variants:
+        compute_variant_nutrition(v)
 
 
 def build_variant(lines, **fields) -> RecipeVariant:

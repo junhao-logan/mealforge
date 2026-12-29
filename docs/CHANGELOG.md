@@ -1308,3 +1308,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/receipts/services.py`：原文写 Package 的中文名加「（包装）」；豆腐「14 oz」不再变成 14 块；反推规格的请求失败重试一次
 - `app/ai/usda.py`：sprouts = sprouted，缓存前缀 strict v4
 - 测试 440 → 441
+
+## 2026-12-29 — 库存页显示和修改营养（I30）
+
+- 后端：`GET /inventory/reservations` 的食材带 `nutrition`；新增 `PUT /ingredients/{id}/nutrition`，重算用到它的菜谱、清每日汇总缓存；错误码 `ingredient.not_editable`、`ingredient.nutrition_too_high`
+- 前端：库存卡片显示热量和来源，展开看三大营养和总热量，`NutritionEditDialog` 照包装改
+- 测试 441 → 444

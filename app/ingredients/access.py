@@ -134,12 +134,14 @@ async def ensure_visible_ingredients(
 
 async def ingredient_briefs(
     db: AsyncSession, ids: Iterable[int], *, units_for=None, with_units: bool = False,
+    with_nutrition_for=None,
 ) -> dict[int, dict]:
     """食材名 + 规范单位(前端不必再分页拉 /ingredients, 也不会把「块」写成 g)。
 
     调用方传入的 id 都来自用户自己的数据(库存 / 清单 / 餐次), 可见性已在写入时保证。
     with_units=True 时再带上该用户可选的单位(E5: 采购结算选单位): unit_options / allowed_units,
     自定义单位按 units_for(用户 id)过滤, 多一次查询。
+    with_nutrition_for=用户 id 时带上营养(I30: 库存页显示); 只有自己建的食材 editable。
     """
     wanted = {i for i in ids if i is not None}
     if not wanted:
@@ -156,6 +158,14 @@ async def ingredient_briefs(
             "name_i18n": ing.name_i18n or {},
             "unit": ing.nutrition_basis_unit or "g",
         }
+        if with_nutrition_for is not None:
+            brief["nutrition"] = {
+                "calories": ing.per_100g_calories, "protein": ing.per_100g_protein,
+                "carbs": ing.per_100g_carbs, "fat": ing.per_100g_fat,
+                "basis_amount": ing.nutrition_basis_amount,
+                "source": ing.nutrition_source,
+                "editable": ing.created_by_user_id == with_nutrition_for,
+            }
         if with_units:
             brief["unit_options"] = ing.unit_options
             brief["allowed_units"] = ing.allowed_units
