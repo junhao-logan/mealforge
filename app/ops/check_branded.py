@@ -44,6 +44,9 @@ SAMPLES = [
     ("Doritos", "nacho cheese tortilla chips"),
     ("House Foods", "tofu medium"),
     ("SeaPak", "calamari"),
+    ("First Street", "mushrooms"),
+    ("First Street", "heavy whipping cream"),
+    ("Fairlife", "2% milk"),
 ]
 
 

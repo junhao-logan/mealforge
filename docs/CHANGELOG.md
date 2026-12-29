@@ -1251,3 +1251,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/receipts/services.py`：`_package_size` 解析（含 fl oz / pt）；品牌库没写整包净重时优先用它
 - 测试数不变（429），断言加了 package_size 的情况
 
+## 2026-12-28 — 品牌商品不再配成同牌子的加工品（I28 修订 6）
+
+- `app/ai/usda.py`：`OTHER_FOOD_WORDS` + 并列时取多余词最少的；缓存前缀 v3
+- `app/ops/check_branded.py`：固定样例加 3 个
+- 测试 429 → 430
