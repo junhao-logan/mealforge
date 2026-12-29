@@ -41,3 +41,11 @@ export function expiryLabel(days) {
     if (days <= EXPIRING_DAYS) return { variant: 'expiring' }
     return null
 }
+
+// 过期日的显示: 「6月27日」/ "Jun 27"。离今天超过 300 天(前后)才带年份, 免得看错年。
+export function fmtExpiry(expiresAt, lang) {
+    const far = Math.abs(daysUntil(expiresAt)) > 300
+    return new Date(expiresAt + 'T00:00:00').toLocaleDateString(lang?.startsWith('zh') ? 'zh-CN' : 'en-US', {
+        month: lang?.startsWith('zh') ? 'long' : 'short', day: 'numeric', ...(far && { year: 'numeric' }),
+    })
+}

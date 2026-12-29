@@ -1314,3 +1314,7 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 后端：`GET /inventory/reservations` 的食材带 `nutrition`；新增 `PUT /ingredients/{id}/nutrition`，重算用到它的菜谱、清每日汇总缓存；错误码 `ingredient.not_editable`、`ingredient.nutrition_too_high`
 - 前端：库存卡片显示热量和来源，展开看三大营养和总热量，`NutritionEditDialog` 照包装改
 - 测试 441 → 444
+
+## 2026-12-29 — 库存卡片重新排版（I30 修订 1）
+
+- 前端：`IngredientGroupCard` 收起时精简成两行，展开后营养分四格；`fmtExpiry` 统一库存页过期日的写法；删掉不用的文案
