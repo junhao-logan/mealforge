@@ -1318,3 +1318,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 ## 2026-12-29 — 库存卡片重新排版（I30 修订 1）
 
 - 前端：`IngredientGroupCard` 收起时精简成两行，展开后营养分四格；`fmtExpiry` 统一库存页过期日的写法；删掉不用的文案
+
+## 2026-12-29 — 用户自己的 AI 可以只读接入（D-AI13）
+
+- `app/assistant/tools.py`：6 个只读查询（库存、某天营养和目标、餐计划、能做的菜、搜菜谱、菜谱详情）
+- `app/assistant/mcp_server.py`：MCP 接口 `/mcp`，Clerk OAuth token 校验，只读事务
+- `app/auth/dependencies.py`：`decode_clerk_jwt` 可校验 `aud`；`recommend_recipes` 加 `usable_on`（不算过期批次，默认不变）
+- 新依赖 `mcp`，新配置 `MCP_RESOURCE_URL`（空 = 关闭）
+- 测试 444 → 468
