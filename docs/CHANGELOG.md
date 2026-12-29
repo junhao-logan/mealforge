@@ -1245,3 +1245,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `NewIngredientDraft` 加 `package_unit`、`package_estimated`；前端下拉框 / 提示 / 换算跟着用
 - 测试 428 → 429
 
+## 2026-12-28 — 小票识别加必填 package_size（I28 修订 5）
+
+- `app/ai/receipt_tool.py`：每个食物行必填 `package_size`（一包规格，没印按常见规格估）
+- `app/receipts/services.py`：`_package_size` 解析（含 fl oz / pt）；品牌库没写整包净重时优先用它
+- 测试数不变（429），断言加了 package_size 的情况
+

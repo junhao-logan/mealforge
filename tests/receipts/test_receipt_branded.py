@@ -262,14 +262,20 @@ async def test_no_package_weight_uses_ai_estimate_as_bottle(api_client, monkeypa
          "amount_is_estimate": True},
         {"raw_text": "First Street Heavy Whip", "kind": "food", "total_price": 4.99,
          "brand": "First Street", "names": {"en": "heavy whipping cream"}},
+        {"raw_text": "First Street Heavy Whip", "kind": "food", "total_price": 4.99,
+         "brand": "First Street", "names": {"en": "heavy whipping cream"},
+         "package_size": "16 FL OZ"},
     ))
-    milk, cream = (await _upload(client)).json()["lines"]
+    milk, cream, cream2 = (await _upload(client)).json()["lines"]
     ni = milk["new_ingredient"]
     assert ni["package_unit"] == "瓶" and ni["package_estimated"] is True
     assert Decimal(ni["package_grams"]) == Decimal("1537.8")          # 52 fl oz ≈ 1538 ml ≈ g
     assert Decimal(milk["amount"]) == 1 and milk["unit"] == "瓶" and milk["amount_estimated"]
     assert cream["new_ingredient"]["package_grams"] is None and cream["amount"] is None
     assert cream["unit"] == "g"
+    # 模型给了一包规格(package_size): 16 fl oz ≈ 473 g, 按瓶
+    assert cream2["new_ingredient"]["package_unit"] == "瓶" and cream2["unit"] == "瓶"
+    assert Decimal(cream2["new_ingredient"]["package_grams"]) == Decimal("473.2")
 
     body = {"lines": [{
         "raw_text": milk["raw_text"], "kind": "food", "total_price": "5.49",

@@ -74,7 +74,12 @@ RECEIPT_SYSTEM_PROMPT = (
     "每个食物行都要填 brand: 小票上印了牌子就写牌子的正式写法(DORITOS → Doritos, "
     "ALEXIA → Alexia, TASTEE CHOICE → Tastee Choice, FIRST STREET → First Street, "
     "KS → Kirkland Signature); 散装蔬果肉类、看不出牌子的写空字符串 \"\"。"
-    "有牌子时 names.en 写具体商品(如 sweet potato waffle fries、breaded shrimp)。\n"
+    "有牌子时 names.en 写具体商品(如 sweet potato waffle fries、breaded shrimp)。"
+    "每个食物行都要填 package_size: 包装商品一包 / 一盒 / 一瓶的净重或容量, 小票上印了就照抄, "
+    "没印就按这个商品最常见的规格估(如 Fairlife 2% Milk → \"52 fl oz\", "
+    "heavy whipping cream → \"16 fl oz\", 一盒豆腐 → \"14 oz\", 一包辛拉面 5 连包 → \"21 oz\"), "
+    "格式「数字 单位」, 单位用 g / kg / oz / lb / ml / l / fl oz / pt / qt / gal; "
+    "散装称重的蔬果肉类、非食物写空字符串 \"\"。\n"
     "4. amount + unit = 这一行实际买到的食物总量: 「EGGS 18CT」买了 2 件 → 36 个; "
     "称重商品(1.37 lb @ 2.99/lb)→ 1.37 lb; 「MILK 1 GAL」→ 1 gal。"
     "包装商品小票上没写规格时, 如果是常见包装(如 Doritos Party Size ≈ 15.5 oz、"
@@ -115,6 +120,13 @@ RECEIPT_LINE_SCHEMA = {
                 "商品牌子的正式写法(如 Alexia、Tastee Choice); 没有牌子或不是食物写空字符串"
             ),
         },
+        "package_size": {
+            "type": "string",
+            "description": (
+                "包装商品一包的净重 / 容量(如 \"52 fl oz\"、\"14 oz\"), 没印就按常见规格估; "
+                "散装称重的、非食物写空字符串"
+            ),
+        },
         "ingredient_id": {
             "type": "integer",
             "description": "仅食物行: 与【可用食材】清单里同一种食物时给它的 id",
@@ -134,7 +146,7 @@ RECEIPT_LINE_SCHEMA = {
         "location": {"type": "string", "enum": ["fridge", "freezer", "pantry"]},
         "shelf_life_days": {"type": "integer", "description": "按 location 大概能放几天"},
     },
-    "required": ["raw_text", "kind", "brand"],
+    "required": ["raw_text", "kind", "brand", "package_size"],
 }
 
 SAVE_RECEIPT_TOOL = {
