@@ -38,7 +38,7 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v2:"
+STRICT_CACHE_PREFIX = "usda:strict:v3:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
 BRANDED_CACHE_PREFIX = "usda:branded:v6:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
@@ -372,12 +372,15 @@ def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
     best, best_score = None, None
     for food in payload.get("foods") or []:
         description = str(food.get("description") or "")
-        words, head = _tokens(description), _tokens(description.split(",")[0])
+        words = _tokens(description)
+        head, *rest = (_tokens(part) for part in description.split(","))
         extra = words - want
         if not want <= words or extra & _DERIVED_WORDS:
             continue
-        if not head & (want | _CATEGORY_WORDS):
-            continue
+        if not head & want:
+            # 开头是大类: 后面得有一段就是这种食物(「…, beer, …」可以, 「…, root beer」不行)
+            if not head & _CATEGORY_WORDS or not any(part and part <= want for part in rest):
+                continue
         match = parse_first_food({"foods": [food]})
         if match is None:
             continue
