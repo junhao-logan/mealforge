@@ -21,15 +21,23 @@ _bearer = HTTPBearer(auto_error=True)
 _jwks_client = PyJWKClient(settings.clerk_jwks_url)
 
 
-def _verify_clerk_jwt(token: str) -> dict[str, Any]:
-    """同步验签：取签名公钥 + 验 RS256/iss/exp。放 threadpool 跑，避免堵事件循环。"""
+def decode_clerk_jwt(token: str, *, audience: str | None = None) -> dict[str, Any]:
+    """同步验签：取签名公钥 + 验 RS256/iss/exp。放 threadpool 跑，避免堵事件循环。
+
+    audience：给了就必须有 aud 且包含它（MCP 的 OAuth token，D-AI13）；
+    网页登录的 session token 没有 aud，不传、改在下面验 azp。
+    """
     signing_key = _jwks_client.get_signing_key_from_jwt(token)
     return jwt.decode(
         token,
         signing_key.key,
         algorithms=["RS256"],
         issuer=settings.clerk_issuer,
-        options={"require": ["exp", "iat", "sub"], "verify_aud": False},
+        audience=audience,
+        options={
+            "require": ["exp", "iat", "sub", *(["aud"] if audience else [])],
+            "verify_aud": audience is not None,
+        },
     )
 
 
@@ -38,7 +46,7 @@ async def get_current_user(
     db: AsyncSession = Depends(get_db),
 ) -> User:
     try:
-        claims = await run_in_threadpool(_verify_clerk_jwt, creds.credentials)
+        claims = await run_in_threadpool(decode_clerk_jwt, creds.credentials)
     except jwt.PyJWTError as exc:
         raise AppError(
             status.HTTP_401_UNAUTHORIZED, "auth.invalid_token", "Invalid or expired token"

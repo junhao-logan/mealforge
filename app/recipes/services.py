@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import UTC
+from datetime import UTC, date
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
@@ -138,7 +138,7 @@ def build_variant(lines, **fields) -> RecipeVariant:
     return variant
 
 async def recommend_recipes(
-    db: AsyncSession, user, *, max_missing: int = 2
+    db: AsyncSession, user, *, max_missing: int = 2, usable_on: date | None = None,
 ) -> list[dict]:
     """反向推荐(功能B): 库存能做哪些【已有可见菜谱的做法】。
 
@@ -152,6 +152,7 @@ async def recommend_recipes(
     按缺料数升序: 全齐最前, 缺 ≤max_missing 列出, 缺太多过滤。
 
     无 N+1: 几条固定查询 + 内存运算。
+    usable_on: 给了就不算那天已过期的批次(AI 工具用, D-AI13); 不给 = 原行为, 全部批次都算。
     """
     # 1. 我库存: 每样食材的总克数(同食材多批次求和)
     stock_stmt = (
@@ -159,6 +160,10 @@ async def recommend_recipes(
         .where(InventoryItem.user_id == user.id, InventoryItem.quantity_grams > 0)
         .group_by(InventoryItem.ingredient_id)
     )
+    if usable_on is not None:
+        stock_stmt = stock_stmt.where(
+            or_(InventoryItem.expires_at.is_(None), InventoryItem.expires_at >= usable_on)
+        )
     stock_grams = {r[0]: r[1] for r in (await db.execute(stock_stmt)).all()}
 
     # 2. 一次拉全: 可见菜谱的 variant + 每条配料(id/名字/需求克数)

@@ -19,6 +19,7 @@ dependencies = [
     "google-genai>=1.0",
     "tzdata>=2024.1",
     "python-multipart>=0.0.20",
+    "mcp>=2.4,<3",
 ]
 
 [dependency-groups]

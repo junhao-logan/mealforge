@@ -20,6 +20,8 @@ primary_region = "iad"   # Ashburn, 美东 — 对齐 Neon(us-east-2)/ Upstash(u
   # Clerk token 的 azp 白名单(逗号分隔) = 前端域名, 不是密钥。与 CORS 域名同步修改。
   # 留空时: 非生产跳过 azp 校验; 生产(APP_ENV=production)直接拒绝启动(DEP13)。
   CLERK_AUTHORIZED_PARTIES_RAW = "https://mealforge.pages.dev"
+  # 用户自己的 AI 连接 MealForge 的地址(MCP, D-AI13)。不是密钥; 改成空字符串 = 关闭该功能。
+  MCP_RESOURCE_URL = "https://mealforge.fly.dev/mcp"
   # 注意: CORS 暂留空/默认, 前端部署后(Step 7)再用 secrets 或这里回填线上域名。
 
 [http_service]
