@@ -380,6 +380,9 @@ async def test_parse_strict_picks_the_plain_raw_food():
                 "Mushrooms, white, raw") == "Mushrooms, white, raw"
     assert pick("mung bean", "Noodles, mung bean", "Mung beans, mature seeds, sprouted, raw",
                 "Mung beans, mature seeds, raw") == "Mung beans, mature seeds, raw"
+    sprouts = "Mung beans, mature seeds, sprouted, raw"
+    assert pick("mung bean sprouts", "Mung beans, mature seeds, raw", sprouts,
+                "Mung beans, mature seeds, sprouted, cooked, boiled") == sprouts
     assert pick("almonds", "Nuts, almonds") == "Nuts, almonds"
     assert pick("potatoes", "Potato flour", "Potatoes, white, raw") == "Potatoes, white, raw"
     milk = "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D"
@@ -566,3 +569,19 @@ async def test_unprinted_size_is_picked_by_price(api_client, monkeypatch, brande
     monkeypatch.setattr(ai_client, "generate_package_options_raw", busy)
     resp = await _upload(client)
     assert resp.status_code == 200 and Decimal(resp.json()["lines"][0]["amount"]) == 12
+
+
+async def test_package_in_text_is_shown_in_chinese_name(api_client, monkeypatch, branded_api):
+    """原文写 Package 的: 中文名带「（包装）」, 但仍能对上库里的「豆芽」。"""
+    client, db, _ = api_client
+    line = {"raw_text": "Mung Bean Package", "kind": "food", "brand": "",
+            "names": {"en": "mung bean sprouts", "zh": "豆芽"}, "package_size": "12 oz"}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(line))
+    ln = (await _upload(client)).json()["lines"][0]
+    assert ln["new_ingredient"]["name"] == "豆芽（包装）"
+    assert ln["new_ingredient"]["names"]["en"] == "mung bean sprouts"
+
+    await make_ingredient(db, "豆芽")
+    await db.commit()
+    ln = (await _upload(client)).json()["lines"][0]
+    assert ln["confidence"] == "high" and ln["new_ingredient"] is None

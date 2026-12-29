@@ -38,7 +38,7 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v3:"
+STRICT_CACHE_PREFIX = "usda:strict:v4:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
 BRANDED_CACHE_PREFIX = "usda:branded:v6:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
@@ -205,7 +205,8 @@ def _tokens(s: str) -> set[str]:
     """名字里的词(小写, 去掉复数 s), 比商品名用。「2%」整个算一个词: 牛奶靠它区分脂肪含量。"""
     words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", (s or "").lower())
     singular = (_singular(w) for w in words if len(w) > 1)
-    return {"ramen" if w in _RAMEN_WORDS else w for w in singular}
+    same = {"sprouted": "sprout"}        # 豆芽: 小票 sprouts, USDA「Mung beans, …, sprouted, raw」
+    return {"ramen" if w in _RAMEN_WORDS else same.get(w, w) for w in singular}
 
 
 def package_grams(text: str | None) -> float | None:
@@ -358,7 +359,7 @@ _DERIVED_WORDS = OTHER_FOOD_WORDS | {
 # 做熟的 / 发芽的: 有生的就不选
 _PREPARED_WORDS = frozenset({
     "cooked", "boiled", "fried", "roasted", "baked", "steamed", "grilled", "microwaved",
-    "sprouted", "frozen", "heated", "prepared", "drained",
+    "sprout", "frozen", "heated", "prepared", "drained",
 })
 
 

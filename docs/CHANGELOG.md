@@ -1301,3 +1301,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/receipts/services.py`：`_packs_of`，连包总量按已存的包装大小折成个数
 - 前端：「修改」里可以改 1 盒 / 瓶 / 包多大
 - 测试 438 → 440
+
+## 2026-12-29 — 小票商品名：豆芽（包装）、常用中文叫法（I29 修订 3）
+
+- `app/ai/receipt_tool.py`：结合部门和价格判断食物，中文用常用叫法，口味名不编
+- `app/receipts/services.py`：原文写 Package 的中文名加「（包装）」；豆腐「14 oz」不再变成 14 块；反推规格的请求失败重试一次
+- `app/ai/usda.py`：sprouts = sprouted，缓存前缀 strict v4
+- 测试 440 → 441
