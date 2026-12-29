@@ -1,14 +1,15 @@
 // src/components/inventory/IngredientGroupCard.jsx
 // A4: 同一储存区的同一食材合并成一张卡片。收起显示汇总; 展开按过期顺序列批次,
 // 每批拆成「未预留」+「被哪个计划的哪一餐预留多少」。点餐次行 → 打开餐次明细弹窗。
-// I30: 收起时一行热量 + 来源; 展开显示蛋白 / 碳水 / 脂肪和总热量, 自己建的食材可以改营养。
-// E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 总量后附「≈ 规范单位量」。
+// I30: 展开显示营养(每基准量的热量 / 蛋白 / 碳水 / 脂肪 + 来源)和现有总热量, 自己建的食材可以改。
+// I30 修订 1: 收起只留 名字 + 总量 / 热量 + 过期日; 预留、可用只在真有预留时出现。
+// E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 「≈ 规范单位量」在展开后的总热量旁。
 import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 import { Card } from '@/components/ui/card'
-import { daysUntil, expiryColor, expiryLabel } from '@/lib/expiry'
+import { daysUntil, expiryColor, expiryLabel, fmtExpiry } from '@/lib/expiry'
 import { fmtAmount, totalKcal } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 
@@ -16,77 +17,69 @@ export function IngredientGroupCard({
     group, name, fmt, shortfall, entriesById, expanded, onToggle,
     freeFirst, onEdit, onDelete, onOpenMeal, nutrition, unit, onEditNutrition,
 }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
     const label = expiryLabel(days)
     const amt = fmt.amt
-    const totalCanonical = fmt.canonical(group.total)
+    const summary = [
+        nutrition?.calories != null && t('inventory.kcalPer', {
+            cal: Number(nutrition.calories), basis: fmtAmount(nutrition.basis_amount, unit),
+        }),
+        group.earliestExpiry && t('inventory.expiresAt', { date: fmtExpiry(group.earliestExpiry, i18n.language) }),
+    ].filter(Boolean).join(' · ')
 
     return (
         <Card
-            className="border-0 p-3 shadow-none transition-shadow hover:shadow-md"
+            className="gap-0 border-0 p-3 shadow-none transition-shadow hover:shadow-md"
             style={{ backgroundColor: expiryColor(days) }}
         >
             {/* 汇总行(点击展开/收起) */}
-            <button className="flex w-full items-start justify-between text-left" onClick={onToggle}>
-                <div className="flex items-start gap-1">
-                    {expanded
-                        ? <ChevronDown className="mt-0.5 h-4 w-4 text-slate-500" />
-                        : <ChevronRight className="mt-0.5 h-4 w-4 text-slate-500" />}
-                    <div>
-                        <div className="font-medium text-slate-900">{name}</div>
-                        {nutrition && (
-                            <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-xs text-slate-600">
-                                {nutrition.calories != null
-                                    ? t('inventory.kcalPer', {
-                                        cal: Number(nutrition.calories),
-                                        basis: fmtAmount(nutrition.basis_amount, unit),
-                                    })
-                                    : t('inventory.nutritionUnknown')}
-                                <NutritionSourceBadge source={nutrition.source} />
-                            </div>
-                        )}
-                        <div className="mt-0.5 text-xs text-slate-600">
-                            {totalCanonical
-                                ? t('inventory.totalApprox', { amount: amt(group.total), canonical: totalCanonical })
-                                : t('inventory.total', { amount: amt(group.total) })}
-                            {' · '}{t('inventory.reserved', { amount: amt(group.reserved) })}
+            <button className="flex w-full items-start gap-1.5 text-left" onClick={onToggle}>
+                {expanded
+                    ? <ChevronDown className="mt-1 h-4 w-4 shrink-0 text-slate-400" />
+                    : <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-slate-400" />}
+                <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-3">
+                        <span className="min-w-0 break-words font-medium text-slate-900">{name}</span>
+                        <span className="shrink-0 font-semibold tabular-nums text-slate-900">{amt(group.total)}</span>
+                    </div>
+                    {summary && <div className="mt-0.5 text-xs text-slate-500">{summary}</div>}
+                    {group.reserved > 0 && (
+                        <div className="mt-0.5 text-xs text-slate-500">
+                            {t('inventory.reserved', { amount: amt(group.reserved) })}
                             {' · '}{t('inventory.available', { amount: amt(group.free) })}
                         </div>
-                        <div className="text-xs text-slate-500">
-                            {group.earliestExpiry
-                                ? t('inventory.earliestExpiry', { date: group.earliestExpiry })
-                                : t('inventory.noExpiry')}
-                            {group.batches.length > 1 && ` · ${t('inventory.batchCount', { count: group.batches.length })}`}
-                        </div>
-                    </div>
-                </div>
-                <div className="flex shrink-0 flex-col items-end gap-1">
-                    {label && (
-                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium text-white ${label.variant === 'expired' ? 'bg-red-600' : 'bg-amber-500'}`}>
-                            {label.variant === 'expired' ? t('inventory.expired') : t('inventory.expiring')}
-                        </span>
                     )}
-                    {shortfall > 0 && (
-                        <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
-                            {t('inventory.short', { amount: amt(shortfall) })}
-                        </span>
+                    {(label || shortfall > 0) && (
+                        <div className="mt-1.5 flex flex-wrap gap-1">
+                            {label && (
+                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium text-white ${label.variant === 'expired' ? 'bg-red-600' : 'bg-amber-500'}`}>
+                                    {label.variant === 'expired' ? t('inventory.expired') : t('inventory.expiring')}
+                                </span>
+                            )}
+                            {shortfall > 0 && (
+                                <span className="rounded-full bg-red-100 px-2 py-0.5 text-xs font-medium text-red-700">
+                                    {t('inventory.short', { amount: amt(shortfall) })}
+                                </span>
+                            )}
+                        </div>
                     )}
                 </div>
             </button>
 
             {/* 展开: 按过期顺序的批次 */}
             {expanded && (
-                <div className="mt-2 space-y-2 border-t border-slate-900/10 pt-2">
+                <div className="mt-3 space-y-2">
                     {nutrition && (
                         <NutritionRow
                             nutrition={nutrition} unit={unit} total={group.total}
+                            canonical={fmt.canonical(group.total)}
                             onEdit={onEditNutrition}
                         />
                     )}
                     {group.batches.map((b, i) => (
                         <BatchRow
-                            key={b.id} batch={b} index={i} amt={amt}
+                            key={b.id} batch={b} index={group.batches.length > 1 ? i : null} amt={amt}
                             entriesById={entriesById} freeFirst={freeFirst}
                             onEdit={onEdit} onDelete={onDelete} onOpenMeal={onOpenMeal}
                         />
@@ -98,40 +91,64 @@ export function IngredientGroupCard({
 }
 
 // 展开后的营养详情(I30)
-function NutritionRow({ nutrition, unit, total, onEdit }) {
+function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
     const { t } = useTranslation()
-    const g = (v) => (v != null ? `${Number(v)} g` : '—')
+    const known = nutrition.calories != null
+    const g = (v) => (v != null ? `${Number(Number(v).toFixed(1))} g` : '—')
     const kcal = totalKcal(nutrition, total)
+    const tiles = [
+        [t('inventory.kcalLabel'), known ? Math.round(Number(nutrition.calories)) : '—'],
+        [t('units.field.protein'), g(nutrition.protein)],
+        [t('units.field.carbs'), g(nutrition.carbs)],
+        [t('units.field.fat'), g(nutrition.fat)],
+    ]
     return (
-        <div className="flex items-start justify-between gap-2 rounded-md bg-white/50 p-2 text-xs text-slate-700">
-            <div className="space-y-0.5">
-                <div>
-                    {t('inventory.macrosPer', {
-                        basis: fmtAmount(nutrition.basis_amount, unit),
-                        protein: g(nutrition.protein), carbs: g(nutrition.carbs), fat: g(nutrition.fat),
-                    })}
-                </div>
-                {kcal != null && <div className="text-slate-500">{t('inventory.totalKcal', { kcal })}</div>}
+        <div className="rounded-lg bg-white/70 p-3">
+            <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
+                <span className="flex items-center gap-1.5">
+                    {known
+                        ? t('inventory.perBasis', { basis: fmtAmount(nutrition.basis_amount, unit) })
+                        : t('inventory.nutritionUnknown')}
+                    <NutritionSourceBadge source={nutrition.source} />
+                </span>
+                {nutrition.editable && (
+                    <button
+                        type="button"
+                        className="-m-2 inline-flex shrink-0 items-center gap-1 p-2 font-medium text-slate-600 hover:text-slate-900"
+                        onClick={onEdit}
+                    >
+                        <Pencil className="h-3 w-3" /> {t('inventory.editNutrition')}
+                    </button>
+                )}
             </div>
-            {nutrition.editable && (
-                <button
-                    type="button"
-                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-slate-300 bg-white px-2 py-0.5 text-slate-600 hover:bg-slate-50"
-                    onClick={onEdit}
-                >
-                    <Pencil className="h-3 w-3" /> {t('inventory.editNutrition')}
-                </button>
+            {known && (
+                <div className="mt-2 grid grid-cols-4 gap-1 text-center">
+                    {tiles.map(([labelText, value]) => (
+                        <div key={labelText}>
+                            <div className="text-sm font-semibold tabular-nums text-slate-900">{value}</div>
+                            <div className="text-[11px] text-slate-500">{labelText}</div>
+                        </div>
+                    ))}
+                </div>
+            )}
+            {kcal != null && (
+                <div className="mt-2 border-t border-slate-900/5 pt-2 text-xs text-slate-500">
+                    {canonical
+                        ? t('inventory.stockKcalWith', { amount: canonical, kcal })
+                        : t('inventory.stockKcal', { kcal })}
+                </div>
             )}
         </div>
     )
 }
 
 function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete, onOpenMeal }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const bDays = daysUntil(batch.expires_at)
     const bLabel = expiryLabel(bDays)
 
-    const freeLine = batch.free > 0 ? (
+    // 没有任何预留时, 「未预留」就是整批的量, 不重复显示
+    const freeLine = batch.free > 0 && batch.allocations.length > 0 ? (
         <div key="free" className="rounded bg-white/60 px-2 py-1 text-xs text-slate-600">
             {t('inventory.unreserved', { amount: amt(batch.free) })}
         </div>
@@ -146,14 +163,16 @@ function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete,
     const lines = freeFirst ? [freeLine, ...allocLines] : [...allocLines, freeLine]
 
     return (
-        <div className={`rounded-md bg-white/50 p-2 ${batch.quantity <= 0 ? 'opacity-50' : ''}`}>
+        <div className={`rounded-lg bg-white/70 px-3 py-2 ${batch.quantity <= 0 ? 'opacity-50' : ''}`}>
             <div className="flex items-center justify-between gap-2">
                 <div className="text-xs font-medium text-slate-800">
-                    <span className="mr-1 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-800 text-[10px] text-white">
-                        {index + 1}
-                    </span>
+                    {index != null && (
+                        <span className="mr-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-800 text-[10px] text-white">
+                            {index + 1}
+                        </span>
+                    )}
                     {batch.expires_at
-                        ? t('inventory.expiresAt', { date: batch.expires_at })
+                        ? t('inventory.expiresAt', { date: fmtExpiry(batch.expires_at, i18n.language) })
                         : t('inventory.noExpiry')}
                     {' · '}{amt(batch.quantity)}
                     {bLabel && (
@@ -162,7 +181,7 @@ function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete,
                         </span>
                     )}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-3">
                     <button className="text-slate-400 hover:text-slate-700" onClick={() => onEdit(batch)} title={t('inventory.edit')}>
                         <Pencil className="h-3.5 w-3.5" />
                     </button>
@@ -171,7 +190,7 @@ function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete,
                     </button>
                 </div>
             </div>
-            <div className="mt-1 space-y-1">{lines}</div>
+            {lines.some(Boolean) && <div className="mt-1.5 space-y-1">{lines}</div>}
         </div>
     )
 }

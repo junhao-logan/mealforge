@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
-import { daysUntil } from '@/lib/expiry'
+import { daysUntil, fmtExpiry } from '@/lib/expiry'
 import { fefoCompare, makeAmountFmt, ZONE_LABEL_KEYS, zoneOf } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 import { localName } from '@/lib/localName'
@@ -42,7 +42,7 @@ export function MealReservationDialog({ entry, reservations, items, onClose, onS
 }
 
 function LineBlock({ entry, line, reservations, items, onSaved }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const { call } = useApi()
     const ing = reservations.ingredients[line.ingredient_id] || {}
     const amt = makeAmountFmt(ing).amt          // E3: 按常用单位显示
@@ -94,7 +94,7 @@ function LineBlock({ entry, line, reservations, items, onSaved }) {
 
     const batchLabel = (it) => {
         const zone = t(ZONE_LABEL_KEYS[zoneOf(it.location)])
-        const exp = it.expires_at ? t('inventory.expiresAt', { date: it.expires_at }) : t('inventory.noExpiry')
+        const exp = it.expires_at ? t('inventory.expiresAt', { date: fmtExpiry(it.expires_at, i18n.language) }) : t('inventory.noExpiry')
         return `${zone} · ${exp}`
     }
 
