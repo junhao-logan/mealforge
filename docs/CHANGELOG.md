@@ -1261,3 +1261,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - `app/receipts/services.py`：amount / unit 没给全时用 `package_size` × 件数，标估算
 - 测试 430 → 431
+
+## 2026-12-28 — 辛拉面对得上、豆腐规格不再偏大、过期日必填（I28 修订 8）
+
+- `app/ai/usda.py`：ramen / ramyun / noodle 同词，拉面放行 soup；缓存前缀 v5
+- `app/receipts/services.py`：品牌库净重和估的规格差 2 倍以上时用估的；称重商品的量从原文读
+- `app/ai/receipt_tool.py`：`names`、`location`、`shelf_life_days` 必填；产品名写全
+- `app/ops/check_branded.py`：加 3 个拉面样例，只列有词重合的记录
+- 测试 431 → 433

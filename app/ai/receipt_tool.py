@@ -74,7 +74,8 @@ RECEIPT_SYSTEM_PROMPT = (
     "每个食物行都要填 brand: 小票上印了牌子就写牌子的正式写法(DORITOS → Doritos, "
     "ALEXIA → Alexia, TASTEE CHOICE → Tastee Choice, FIRST STREET → First Street, "
     "KS → Kirkland Signature); 散装蔬果肉类、看不出牌子的写空字符串 \"\"。"
-    "有牌子时 names.en 写具体商品(如 sweet potato waffle fries、breaded shrimp)。"
+    "有牌子时 names.en 写具体商品(如 sweet potato waffle fries、breaded shrimp、"
+    "shin ramyun toomba), 印了产品名就写全, 不要写成 ramen 这种统称。"
     "每个食物行都要填 package_size: 包装商品一包 / 一盒 / 一瓶的净重或容量, 小票上印了就照抄, "
     "没印就按这个商品最常见的规格估(如 Fairlife 2% Milk → \"52 fl oz\", "
     "heavy whipping cream → \"16 fl oz\", 一盒豆腐 → \"14 oz\", 一包辛拉面 5 连包 → \"21 oz\"), "
@@ -88,7 +89,7 @@ RECEIPT_SYSTEM_PROMPT = (
     "ml / l / gal / qt / fl oz / 个 之一。看不出量就不填 amount。\n"
     "5. 清单里没有的食物行, 估一下每 100 g 的营养(per100g), 给了 ingredient_id 的不用。\n"
     "6. location: 买回来通常放哪(fridge / freezer / pantry); shelf_life_days: 按这个位置"
-    "大概能放几天(整数, 看不准就不填)。\n"
+    "大概能放几天(整数, 每个食物行都估一个; 非食物写 0)。\n"
     "7. purchased_at: 两位数年份(12/24/26)按【今天】所在的年代理解(= 2026), "
     "购买日期不会晚于今天; 小票上没印日期就不填, 不要用今天代替。"
     "小票上印了商品件数(如 Total # Items Sold 7)时写进 items_sold。\n"
@@ -111,8 +112,9 @@ RECEIPT_LINE_SCHEMA = {
         "total_price": {"type": "number", "description": "这一行的金额(折扣为负)"},
         "names": {
             "type": "object",
-            "description": "仅食物行: 通用食材名, en 和 zh 都给",
+            "description": "食物行的食材名, en 和 zh 都给; 非食物两个都写空字符串",
             "properties": {"en": {"type": "string"}, "zh": {"type": "string"}},
+            "required": ["en", "zh"],
         },
         "brand": {
             "type": "string",
@@ -144,9 +146,14 @@ RECEIPT_LINE_SCHEMA = {
             },
         },
         "location": {"type": "string", "enum": ["fridge", "freezer", "pantry"]},
-        "shelf_life_days": {"type": "integer", "description": "按 location 大概能放几天"},
+        "shelf_life_days": {
+            "type": "integer",
+            "description": "按 location 大概能放几天; 非食物写 0",
+        },
     },
-    "required": ["raw_text", "kind", "brand", "package_size"],
+    "required": [
+        "raw_text", "kind", "names", "brand", "package_size", "location", "shelf_life_days",
+    ],
 }
 
 SAVE_RECEIPT_TOOL = {
