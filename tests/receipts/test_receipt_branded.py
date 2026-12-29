@@ -61,6 +61,7 @@ def branded_api(monkeypatch):
     async def no_generic(query):       # 通用库(确认时给新食物查营养): 这里都查不到
         return {"foods": []}
     monkeypatch.setattr(usda, "_search", no_generic)
+    monkeypatch.setattr(usda, "_search_strict", no_generic)
 
     async def no_portions(fdc_ids, **kw):
         return []
@@ -354,3 +355,69 @@ async def test_package_far_from_receipt_uses_estimate(api_client, monkeypatch, b
     assert single["amount_estimated"] is True and single["unit"] == "盒"
     assert Decimal(multi["new_ingredient"]["package_grams"]) == 1190
     assert multi["amount_estimated"] is False
+
+
+async def test_branded_variant_must_match():
+    """口味 / 品种对不上就不要(Logan「要准确」); 只说包装大小的词不影响。"""
+    shin = {"foods": [_food(30, "SHIN BIG BOWL NOODLE SOUP", "Nongshim")]}
+    assert usda.parse_branded(shin, "NongShim", "shin ramyun toomba") is None
+    coconut = {"foods": [_food(31, "OVEN CRISPY JUMBO COCONUT SHRIMP", "Tastee Choice")]}
+    assert usda.parse_branded(coconut, "Tastee Choice", "jumbo breaded shrimp") is None
+    chips = {"foods": [_food(32, "TORTILLA CHIPS, NACHO CHEESE", "Doritos")]}
+    assert usda.parse_branded(chips, "Doritos", "party size nacho cheese chips").fdc_id == "32"
+    assert usda.parse_branded(chips, "Doritos", None) is None       # 只有牌子: 不猜
+
+
+async def test_parse_strict_picks_the_plain_raw_food():
+    def pick(name, *descriptions):
+        foods = [_food(i, d, "") for i, d in enumerate(descriptions, 1)]
+        m = usda.parse_strict({"foods": foods}, name)
+        return m and m.description
+    assert pick("mushrooms", "Soup, cream of mushroom, canned", "Mushrooms, shiitake, dried",
+                "Mushrooms, enoki, raw", "Mushrooms, white, cooked, boiled",
+                "Mushrooms, white, raw") == "Mushrooms, white, raw"
+    assert pick("mung bean", "Noodles, mung bean", "Mung beans, mature seeds, sprouted, raw",
+                "Mung beans, mature seeds, raw") == "Mung beans, mature seeds, raw"
+    assert pick("almonds", "Nuts, almonds") == "Nuts, almonds"
+    assert pick("potatoes", "Potato flour", "Potatoes, white, raw") == "Potatoes, white, raw"
+    # 名字里有一个词对不上就不要
+    assert pick("shin ramyun toomba", "Soup, ramen noodle, dry", "Noodles, egg, dry") is None
+
+
+async def test_scan_shows_generic_usda_match(api_client, monkeypatch, branded_api):
+    """库里没有的蘑菇: 扫描时就查 USDA, 草稿带记录名和营养; 确认时建成同一条。
+    没对上的(Toomba)用 AI 估的营养; 四项全 0 = 没估。"""
+    client, db, _ = api_client
+
+    async def strict(query):
+        return {"foods": [_food(40, "Mushrooms, white, raw", "", kcal=22)]}
+    monkeypatch.setattr(usda, "_search_strict", strict)
+    zero = {"calories": 0, "protein": 0, "carbs": 0, "fat": 0}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        {"raw_text": "Mushrooms", "kind": "food", "brand": "", "names": {"en": "mushrooms"},
+         "package_size": "8 oz", "per100g": {**zero, "calories": 99}},
+        {"raw_text": "Shin Toomba", "kind": "food", "brand": "NongShim",
+         "names": {"en": "shin ramyun toomba"}, "per100g": {**zero, "calories": 430}},
+        {"raw_text": "Mystery", "kind": "food", "brand": "", "names": {"en": "mystery"},
+         "per100g": zero},
+    ))
+    mushrooms, shin, mystery = (await _upload(client)).json()["lines"]
+    ni = mushrooms["new_ingredient"]
+    assert ni["usda_description"] == "Mushrooms, white, raw"
+    assert Decimal(ni["per100g"]["calories"]) == 22
+    assert shin["new_ingredient"]["usda_description"] is None
+    assert Decimal(shin["new_ingredient"]["per100g"]["calories"]) == 430
+    assert mystery["new_ingredient"]["per100g"] is None
+
+    stock = {"input_amount": "8", "input_unit": "oz", "location": "fridge"}
+    resp = await client.post("/receipts", json={"lines": [
+        {"raw_text": ln["raw_text"], "kind": "food",
+         "stock_in": {**stock, "new_ingredient": ln["new_ingredient"]}}
+        for ln in (mushrooms, shin)]})
+    assert resp.status_code == 201, resp.text
+    ing = (await db.execute(
+        select(Ingredient).where(Ingredient.nutrition_ref_fdc_id == "40"))).scalar_one()
+    assert ing.nutrition_source == "usda" and ing.per_100g_calories == 22
+    est = (await db.execute(
+        select(Ingredient).where(Ingredient.name.ilike("shin ramyun toomba")))).scalar_one()
+    assert est.nutrition_source == "ai_estimate" and est.per_100g_calories == 430

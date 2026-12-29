@@ -45,6 +45,9 @@ class NewIngredientDraft(BaseModel):
     package_grams: Decimal | None = Field(default=None, gt=0, le=100_000)   # 整包净重(克)
     # 整包的单位词: 盒(固体) / 瓶(液体); 确认时设成新食物的展示单位, 1 个 = package_grams
     package_unit: Literal["盒", "瓶"] | None = None
+    # 扫描时在 USDA 通用库对上的记录(「Mushrooms, white, raw」), 核对页显示用;
+    # 此时 per100g 就是它的营养。确认时按同一规则重查(有缓存), 不信前端带回来的这个字段
+    usda_description: str | None = Field(default=None, max_length=300)
     package_estimated: bool = False          # 整包净重是 AI 按常见规格估的(品牌库没写)
 
 
