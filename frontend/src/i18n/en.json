@@ -191,6 +191,8 @@
     "brandedHint": "Nutrition from the package label",
     "brandedHintBox": "Nutrition from the package label · 1 {{unit}} = whole package, {{amount}}",
     "brandedHintBoxEst": "Nutrition from the package label · 1 {{unit}} ≈ {{amount}} (AI estimate of the package size)",
+    "packHint": "1 {{unit}} = {{amount}}",
+    "packHintEst": "1 {{unit}} ≈ {{amount}} (AI estimate from the usual size; edit the quantity if it is off)",
     "search": "Search",
     "estimated": "Estimate"
   },

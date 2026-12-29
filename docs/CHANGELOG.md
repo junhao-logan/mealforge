@@ -1284,3 +1284,11 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/receipts/`：`NewIngredientDraft` 加 `manual_nutrition`、`usda_name`；手填的营养优先，不查 USDA
 - 前端：新食物旁「修改」，按包装每份填、自动换算每 100 g；核对页的改动刷新不丢
 - 测试 436 → 437
+
+## 2026-12-28 — 连包按小包入库（I29 修订 1）
+
+- `app/ai/receipt_tool.py`：连包的 `package_size` 写「个数 x 每个的规格」
+- `app/receipts/services.py`：`_multi_pack`，泡面 4 连包预填「4 包」，多瓶饮料按瓶；复用的食材没有这个单位时折成克
+- 前端：新食物下面显示 1 包约多少克
+- 实测 3 张小票各扫 3 次：辛拉面 Toomba 每次都是 4 包；小票没印罐数的啤酒是 6 或 12，要用户核对
+- 测试 437 → 438

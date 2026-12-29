@@ -191,6 +191,8 @@
     "brandedHint": "营养来自包装营养表",
     "brandedHintBox": "营养来自包装营养表 · 1 {{unit}} = 整包 {{amount}}",
     "brandedHintBoxEst": "营养来自包装营养表 · 1 {{unit}} ≈ {{amount}}（AI 按常见规格估算）",
+    "packHint": "1 {{unit}} = {{amount}}",
+    "packHintEst": "1 {{unit}} ≈ {{amount}}（AI 按常见规格估算，数量不对可以直接改）",
     "search": "搜索",
     "estimated": "估算"
   },
