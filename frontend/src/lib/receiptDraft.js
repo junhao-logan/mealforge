@@ -78,6 +78,53 @@ export function withChoice(line, choice, extra = {}) {
     return next
 }
 
+// 用户用铅笔改新食物(I29)。form: { name, serving, calories, protein, carbs, fat } 都是输入框的字符串,
+// 营养按包装的「每份」填, 这里换算成每 100 g。返回 { line } 或 { error: i18n key }。
+//   · 营养全空 = 不改营养(只改名字); 之前手填过又清空 = 退回原来查到的
+//   · autoIngredient 记住系统给的那份, 反复改都从它出发
+const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat']
+
+export function per100From(form) {
+    if (NUTRIENTS.every((k) => String(form[k] ?? '').trim() === '')) return { per100g: null }
+    const serving = Number(form.serving)
+    if (!(serving > 0)) return { error: 'receipt.errServing' }
+    if (String(form.calories).trim() === '') return { error: 'receipt.errCalories' }
+    const per100g = {}
+    for (const k of NUTRIENTS) {
+        const s = String(form[k] ?? '').trim()
+        const n = s === '' ? null : Math.round((Number(s) * 100 / serving) * 100) / 100
+        if (n != null && !(n >= 0 && n <= (k === 'calories' ? 900 : 100))) return { error: 'receipt.errPer100' }
+        per100g[k] = n
+    }
+    // 三大营养加起来不可能超过总重(留一点四舍五入的余地)
+    if ((per100g.protein ?? 0) + (per100g.carbs ?? 0) + (per100g.fat ?? 0) > 110) return { error: 'receipt.errPer100' }
+    return { per100g }
+}
+
+export function withFoodEdit(line, form, lang) {
+    const name = form.name.trim()
+    if (!name) return { error: 'ingredient.errName' }
+    const { per100g, error } = per100From(form)
+    if (error) return { error }
+    const auto = line.autoIngredient || line.newIngredient
+    const ni = { ...auto }
+    if (name !== localNameOf(auto, lang)) {
+        // 旧译名说的可能是另一种叫法, 只留用户写的; 营养仍按改名前的英文名查
+        ni.name = name
+        ni.names = { [lang]: name }
+        if (auto.usda_description) ni.usda_name = auto.names?.en || auto.name
+    }
+    if (per100g) {
+        Object.assign(ni, { per100g, manual_nutrition: true, fdc_id: null, usda_description: null })
+        delete ni.usda_name
+    }
+    return { line: { ...line, newIngredient: ni, autoIngredient: auto, foodForm: per100g ? form : null } }
+}
+
+export function localNameOf(ni, lang) {
+    return ni.names?.[lang] || ni.name
+}
+
 // 新食物换单位: 按克换算填好的量(1 盒 → 623 克), 不让「1」从 1 盒变成 1 克; 换不了就原样
 export function packageUnitOf(line) {
     const ni = line.newIngredient

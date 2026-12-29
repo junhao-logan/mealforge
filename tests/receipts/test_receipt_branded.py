@@ -425,3 +425,50 @@ async def test_scan_shows_generic_usda_match(api_client, monkeypatch, branded_ap
     est = (await db.execute(
         select(Ingredient).where(Ingredient.name.ilike("shin ramyun toomba")))).scalar_one()
     assert est.nutrition_source == "ai_estimate" and est.per_100g_calories == 430
+
+
+async def test_manual_nutrition_and_rename(api_client, monkeypatch, branded_api):
+    """I29: 手填营养以用户为准(不查 USDA, 来源留空, 整包仍是 1 盒); 只改名字则营养不变。"""
+    client, db, _ = api_client
+    queries = []
+
+    async def strict(query):
+        queries.append(query)
+        return {"foods": [_food(41, "Mushrooms, white, raw", "", kcal=22)]}
+    monkeypatch.setattr(usda, "_search_strict", strict)
+
+    def line(ni, amount="1", unit="盒"):
+        return {"raw_text": ni["name"], "kind": "food", "stock_in": {
+            "input_amount": amount, "input_unit": unit, "location": "pantry",
+            "new_ingredient": ni}}
+    label = {"name": "辛拉面 Toomba", "names": {"zh": "辛拉面 Toomba"}, "manual_nutrition": True,
+             "fdc_id": "999", "package_grams": "137", "package_unit": "盒",
+             "per100g": {"calories": 437.96, "protein": 8.03, "carbs": None, "fat": 17.52}}
+    resp = await client.post("/receipts", json={"lines": [line(label), line(label)]})
+    assert resp.status_code == 201, resp.text
+    ing = (await db.execute(
+        select(Ingredient).where(Ingredient.name == "辛拉面 Toomba"))).scalar_one()   # 两行同一个
+    assert ing.per_100g_calories == Decimal("438.0") and ing.per_100g_carbs is None
+    assert ing.nutrition_source is None and ing.nutrition_ref_fdc_id is None
+    assert ing.default_unit == "盒" and ing.grams_per_unit == 137
+    assert queries == []
+
+    # 同名但营养不同: 新建, 不改旧的
+    other = {**label, "per100g": {"calories": 300}}
+    assert (await client.post("/receipts", json={"lines": [line(other)]})).status_code == 201
+    kcals = (await db.execute(select(Ingredient.per_100g_calories).where(
+        Ingredient.name == "辛拉面 Toomba"))).scalars().all()
+    assert sorted(kcals) == [300, 438]
+
+    # 只改名字: 仍按改名前的英文名查 USDA
+    renamed = {"name": "口蘑", "names": {"zh": "口蘑"}, "usda_name": "mushrooms",
+               "per100g": {"calories": 22}}
+    assert (await client.post("/receipts", json={"lines": [line(renamed, "100", "g")]})
+            ).status_code == 201
+    ing = (await db.execute(select(Ingredient).where(Ingredient.name == "口蘑"))).scalar_one()
+    assert ing.nutrition_source == "usda" and ing.per_100g_calories == 22
+    assert queries == ["mushrooms"]
+
+    # 手填但没热量: 拒绝
+    bad = {**label, "per100g": {"protein": 5}}
+    assert (await client.post("/receipts", json={"lines": [line(bad)]})).status_code == 422

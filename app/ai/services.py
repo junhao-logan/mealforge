@@ -301,7 +301,8 @@ async def _prefetch_usda(
 ) -> dict[int, object]:
     """对本菜谱里「查重没命中」的新食材并行查 USDA(E2)→ {配料行下标: UsdaMatch | None}。
     先查重再查 USDA: 命中库里的食材(最常见, 如内置种子)不必花一次外部调用。
-    lookup 不传 = usda.lookup; 小票传 usda.lookup_strict(对不上就不要, 与核对页显示的一致)。"""
+    lookup 不传 = usda.lookup; 小票传 usda.lookup_strict(对不上就不要, 与核对页显示的一致)。
+    行里带 usda_name = 用户在核对页改过名字, 仍按改名前的英文名查(营养不因改名而变)。"""
     lookup = lookup or usda.lookup
     todo: dict[int, str] = {}
     for i, ln in enumerate(lines):
@@ -310,7 +311,7 @@ async def _prefetch_usda(
         i18n = new_ingredient_names(ln["new_name"], ln.get("names"), language)
         if await _find_existing_ingredient(db, user, ln["new_name"], i18n):
             continue
-        q = usda_query(ln["new_name"], i18n)
+        q = ln.get("usda_name") or usda_query(ln["new_name"], i18n)
         if q:
             todo[i] = q
     if not todo:

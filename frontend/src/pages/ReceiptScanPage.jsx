@@ -3,7 +3,7 @@
 // 流程: 库存页点「扫小票」选好照片 / PDF → 这里上传识别(POST /receipts/parse, 2–3 秒)
 //   → 确认页: 改店名 / 日期 / 合计, 每个食物行选食材、填量 → POST /receipts(存小票 + 勾选的行入库)。
 // 单独一页而不是弹窗: 小票通常十来行, 手机上弹窗放不下。
-// 识别结果存 sessionStorage(lib/receiptDraft): 刷新不用重新识别, 每次识别都占每天的次数。
+// 识别结果和用户改过的内容存 sessionStorage(lib/receiptDraft): 刷新不用重新识别, 每次识别都占每天的次数。
 import { ArrowLeft, ChevronDown, ChevronRight, Loader2 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -40,8 +40,8 @@ export function ReceiptScanPage() {
     const [phase, setPhase] = useState(() => (hasPendingFile() ? 'reading' : saved?.draft ? 'review' : 'pick'))
     const [draft, setDraft] = useState(saved?.draft ?? null)
     const [source, setSource] = useState(saved?.source || 'photo')
-    const [header, setHeader] = useState(() => (saved?.draft ? headerOf(saved.draft) : null))
-    const [lines, setLines] = useState(() => (saved?.draft ? initLines(saved.draft) : []))
+    const [header, setHeader] = useState(() => (saved?.draft ? saved.header ?? headerOf(saved.draft) : null))
+    const [lines, setLines] = useState(() => (saved?.draft ? saved.lines ?? initLines(saved.draft) : []))
     const [error, setError] = useState(null)
     const [showErrors, setShowErrors] = useState(false)
     const [saving, setSaving] = useState(false)
@@ -56,6 +56,11 @@ export function ReceiptScanPage() {
         setShowErrors(false)
         setPhase('review')
     }
+
+    // 改动也跟着存(I29): 手填的营养表刷新后不用重填
+    useEffect(() => {
+        if (phase === 'review' && draft) saveDraft({ draft, source, header, lines })
+    }, [phase, draft, source, header, lines])
 
     // 上传 + 识别(调用前 phase 已是 reading)
     async function parse(file) {

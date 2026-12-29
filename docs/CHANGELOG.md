@@ -1278,3 +1278,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 前端：新食物默认选中；下面显示营养来自哪条 USDA 记录，或 AI 估算
 - `app/ops/check_branded.py`：加通用库样例
 - 测试 433 → 436
+
+## 2026-12-28 — 核对页改名字、手动填营养（I29）
+
+- `app/receipts/`：`NewIngredientDraft` 加 `manual_nutrition`、`usda_name`；手填的营养优先，不查 USDA
+- 前端：新食物旁「修改」，按包装每份填、自动换算每 100 g；核对页的改动刷新不丢
+- 测试 436 → 437

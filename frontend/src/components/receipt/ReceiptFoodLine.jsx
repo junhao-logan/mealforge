@@ -4,7 +4,7 @@
 // 再点一下深色的退回点之前; 「不加入」折叠成一行, 可撤销(Logan 2026-12-28, 原来的勾选框去掉了)。
 // 要入库的行才显示数量、单位、储存区、过期日。
 // 没把握的行(low / none)默认不入库、黄边标出, 用户选了食材才入库。
-import { Ban, Plus, Search, Tag, Undo2, X } from 'lucide-react'
+import { Ban, Pencil, Plus, Search, Tag, Undo2, X } from 'lucide-react'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -14,8 +14,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
-    chosenIngredient, fmtMoney, isConfident, NEW, packageUnitOf, skipLine, undoChoice, unitsFor, unskipLine,
-    withChoice, withNewFoodUnit,
+    chosenIngredient, fmtMoney, isConfident, localNameOf, NEW, packageUnitOf, per100From, skipLine, undoChoice,
+    unitsFor, unskipLine, withChoice, withFoodEdit, withNewFoodUnit,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
 
@@ -24,6 +24,7 @@ const ZONES = zoneOptions(ZONED_KEYS)
 export function ReceiptFoodLine({ line, onChange, currency, error }) {
     const { t, i18n } = useTranslation()
     const [searching, setSearching] = useState(false)
+    const [editing, setEditing] = useState(false)
     const { raw } = line
     const confident = isConfident(raw)
     const ingredient = chosenIngredient(line)
@@ -33,7 +34,7 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
     if (line.picked && !options.some((c) => c.id === line.picked.id)) options.push(line.picked)
 
     const set = (patch) => onChange({ ...line, ...patch })
-    const choose = (choice, extra) => { onChange(withChoice(line, choice, extra)); setSearching(false) }
+    const choose = (choice, extra) => { onChange(withChoice(line, choice, extra)); setSearching(false); setEditing(false) }
     // 深色 = 会入库的那个; 再点一下深色的 = 退回点之前(Logan 2026-12-28)
     const isOn = (choice) => line.checked && line.choice === choice
     const toggle = (choice, extra) => (isOn(choice) ? onChange(undoChoice(line)) : choose(choice, extra))
@@ -53,9 +54,10 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
     // 用户自己在搜索框新建的名字还没查过, 不显示
     const ni = line.newIngredient
     let nutritionHint = null
-    if (isOn(NEW) && !branded && ni && ni === raw.new_ingredient) {
+    if (isOn(NEW) && !branded && ni && 'per100g' in ni) {
         const kcal = ni.per100g?.calories != null ? Math.round(Number(ni.per100g.calories)) : null
-        if (ni.usda_description) nutritionHint = t('receipt.nutritionUsda', { name: ni.usda_description, kcal })
+        if (ni.manual_nutrition) nutritionHint = t('receipt.nutritionManual', { kcal })
+        else if (ni.usda_description) nutritionHint = t('receipt.nutritionUsda', { name: ni.usda_description, kcal })
         else if (kcal != null) nutritionHint = t('receipt.nutritionAi', { kcal })
         else nutritionHint = t('receipt.nutritionNone')
     }
@@ -111,14 +113,20 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                         )}
                     </Chip>
                 )}
-                <Chip active={searching} onClick={() => setSearching((v) => !v)}>
+                {isOn(NEW) && (
+                    <Chip active={editing} onClick={() => { setSearching(false); setEditing((v) => !v) }}>
+                        {editing ? <X className="h-3 w-3" /> : <Pencil className="h-3 w-3" />}
+                        {t('receipt.editFood')}
+                    </Chip>
+                )}
+                <Chip active={searching} onClick={() => { setEditing(false); setSearching((v) => !v) }}>
                     {searching ? <X className="h-3 w-3" /> : <Search className="h-3 w-3" />}
                     {t('receipt.search')}
                 </Chip>
                 <button
                     type="button"
                     className="ml-auto inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs text-slate-500 hover:bg-slate-100"
-                    onClick={() => { setSearching(false); onChange(skipLine(line)) }}
+                    onClick={() => { setSearching(false); setEditing(false); onChange(skipLine(line)) }}
                 >
                     <Ban className="h-3 w-3" /> {t('receipt.skip')}
                 </button>
@@ -137,11 +145,19 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
 
             {nutritionHint && <p className="mt-1 text-[11px] text-slate-400">{nutritionHint}</p>}
 
+            {editing && isOn(NEW) && (
+                <FoodEditPanel
+                    line={line}
+                    onSave={(next) => { onChange(next); setEditing(false) }}
+                    onCancel={() => setEditing(false)}
+                />
+            )}
+
             {searching && (
                 <SearchPanel
                     initial={aiName || ''}
                     onPick={(ing) => choose(ing.id, { picked: ing })}
-                    onCreate={(name) => choose(NEW, { newIngredient: { name, names: {} } })}
+                    onCreate={(name) => choose(NEW, { newIngredient: { name, names: {} }, autoIngredient: null, foodForm: null })}
                 />
             )}
 
@@ -214,6 +230,69 @@ function Chip({ active, onClick, children }) {
 function EstTag() {
     const { t } = useTranslation()
     return <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{t('receipt.estimated')}</span>
+}
+
+// 行内编辑新食物(I29): 改名字 + 照包装填营养。按「每份」填, 下面实时显示换算成每 100 克是多少
+function FoodEditPanel({ line, onSave, onCancel }) {
+    const { t, i18n } = useTranslation()
+    const lang = i18n.language?.split('-')[0] || 'en'
+    const [form, setForm] = useState(() => ({
+        serving: '', calories: '', protein: '', carbs: '', fat: '',
+        ...line.foodForm,
+        name: localNameOf(line.newIngredient, lang),
+    }))
+    const [error, setError] = useState(null)
+    const put = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setError(null) }
+    const { per100g } = per100From(form)
+
+    function save() {
+        const res = withFoodEdit(line, form, lang)
+        if (res.error) setError(res.error)
+        else onSave(res.line)
+    }
+
+    const field = (k, label) => (
+        <label className="block text-xs text-slate-500">
+            {label}
+            <input
+                type="number" inputMode="decimal" min="0" placeholder="—"
+                className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900"
+                value={form[k]}
+                onChange={put(k)}
+            />
+        </label>
+    )
+    return (
+        <div className="mt-2 space-y-2 rounded-md border border-slate-200 bg-slate-50 p-3">
+            <label className="block text-xs text-slate-500">
+                {t('ingredient.name')}
+                <input
+                    maxLength={200}
+                    className="mt-0.5 w-full rounded-md border border-slate-300 bg-white px-2 py-1.5 text-sm text-slate-900"
+                    value={form.name}
+                    onChange={put('name')}
+                />
+            </label>
+            <p className="text-xs text-slate-500">{t('receipt.labelHint')}</p>
+            {field('serving', t('receipt.serving'))}
+            <div className="grid grid-cols-2 gap-2">
+                {field('calories', t('ingredient.calories'))}
+                {field('protein', t('ingredient.protein'))}
+                {field('carbs', t('ingredient.carbs'))}
+                {field('fat', t('ingredient.fat'))}
+            </div>
+            {per100g && <p className="text-xs text-slate-500">{t('receipt.per100Preview', { kcal: Math.round(per100g.calories) })}</p>}
+            {error && <p className="text-xs text-red-600">{t(error)}</p>}
+            <div className="flex justify-end gap-2">
+                <button type="button" className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100" onClick={onCancel}>
+                    {t('common.cancel')}
+                </button>
+                <button type="button" className="rounded-md bg-slate-900 px-3 py-1.5 text-sm font-medium text-white" onClick={save}>
+                    {t('common.save')}
+                </button>
+            </div>
+        </div>
+    )
 }
 
 // 行内搜索: 搜食材库, 或用输入的名字建成新食物
