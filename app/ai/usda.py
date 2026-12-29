@@ -38,7 +38,7 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v1:"
+STRICT_CACHE_PREFIX = "usda:strict:v2:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
 BRANDED_CACHE_PREFIX = "usda:branded:v6:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
@@ -350,7 +350,11 @@ _CATEGORY_WORDS = frozenset({
     "snack",
 })
 # 食材做成的另一种东西(「Spices, onion powder」「Potato flour」)
-_DERIVED_WORDS = OTHER_FOOD_WORDS | {"powder", "juice", "flour", "oil", "ring", "bread"}
+_DERIVED_WORDS = OTHER_FOOD_WORDS | {
+    "powder", "juice", "flour", "oil", "ring", "bread",
+    # 线上实测: 「2% milk」配成淡炼乳(107 千卡), 「beer」配成低度啤酒
+    "evaporated", "condensed", "light", "lite", "imitation", "substitute",
+}
 # 做熟的 / 发芽的: 有生的就不选
 _PREPARED_WORDS = frozenset({
     "cooked", "boiled", "fried", "roasted", "baked", "steamed", "grilled", "microwaved",

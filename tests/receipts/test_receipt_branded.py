@@ -380,6 +380,10 @@ async def test_parse_strict_picks_the_plain_raw_food():
                 "Mung beans, mature seeds, raw") == "Mung beans, mature seeds, raw"
     assert pick("almonds", "Nuts, almonds") == "Nuts, almonds"
     assert pick("potatoes", "Potato flour", "Potatoes, white, raw") == "Potatoes, white, raw"
+    milk = "Milk, reduced fat, fluid, 2% milkfat, with added vitamin A and vitamin D"
+    assert pick("2% milk", "Milk, evaporated, 2% fat, with added vitamin A", milk) == milk
+    assert pick("beer", "Alcoholic beverage, beer, light",
+                "Alcoholic beverage, beer, regular, all").endswith("regular, all")
     # 名字里有一个词对不上就不要
     assert pick("shin ramyun toomba", "Soup, ramen noodle, dry", "Noodles, egg, dry") is None
 
