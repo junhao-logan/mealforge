@@ -15,7 +15,12 @@ from google.genai import types
 
 from app.ai.meal_plan_tool import SAVE_MEAL_PLAN_TOOL
 from app.ai.prompts import MEAL_PLAN_SYSTEM_PROMPT, SYSTEM_PROMPT
-from app.ai.receipt_tool import RECEIPT_SYSTEM_PROMPT, SAVE_RECEIPT_TOOL
+from app.ai.receipt_tool import (
+    PACKAGE_OPTIONS_PROMPT,
+    PACKAGE_OPTIONS_TOOL,
+    RECEIPT_SYSTEM_PROMPT,
+    SAVE_RECEIPT_TOOL,
+)
 from app.ai.recipe_tool import SAVE_RECIPE_TOOL
 from app.core.config import get_settings
 
@@ -118,3 +123,8 @@ async def generate_receipt_raw(
         attachment=(data, mime_type), max_tokens=get_settings().receipt_max_tokens,
         model=model,
     )
+
+
+async def generate_package_options_raw(user_message: str) -> AiResult:
+    """问一批商品各有哪几种包装、大概卖多少钱(I29 修订 2, 只发商品名和价格, 不发图)。"""
+    return await _call_tool(PACKAGE_OPTIONS_PROMPT, user_message, PACKAGE_OPTIONS_TOOL)

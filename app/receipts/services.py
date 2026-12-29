@@ -18,7 +18,7 @@ import asyncio
 import json
 import re
 from datetime import date, timedelta
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -62,6 +62,10 @@ from app.receipts.schemas import (
 
 AI_LOG_KIND = "receipt"
 FALLBACK_LOG_KIND = "receipt_fallback"     # 系统自己决定的重读, 不算用户的次数
+SIZES_LOG_KIND = "receipt_sizes"           # 按价格反推规格的那次调用, 也不算
+SIZES_TIMEOUT_SECONDS = 8                  # 平时约 2 秒; 模型繁忙时不让用户干等
+PRICE_KEEP = Decimal("0.25")               # 原来估的规格, 常识价格差这么多以内就不换
+PRICE_MAX_GAP = Decimal("0.5")             # 最接近的也差一半以上: 价格不可信, 不换
 RETRY_DELAY_SECONDS = 1.0
 MAX_CANDIDATES = 3
 MAX_SHELF_LIFE_DAYS = 3650
@@ -271,13 +275,16 @@ def _multi_pack(text: str | None) -> tuple[int, Decimal, str] | None:
     return n, grams[0], INNER_PACK_UNIT if grams[1] == PACKAGE_UNIT else grams[1]
 
 
-def _multi_unit_of(ing: Ingredient, multi: tuple[int, Decimal, str] | None) -> str | None:
-    """已有食材的包装单位说的是不是一小包(大小差不多)。是 → 那个单位, 按小包数入库;
-    不是(以前建的「1 盒 = 整个连包」)→ None。"""
+def _packs_of(
+    ing: Ingredient, multi: tuple[int, Decimal, str] | None, count: Decimal,
+) -> Decimal | None:
+    """连包的总量折成已有食材的包装单位数: 存的是「1 瓶 = 739 克」, 这次估成 6 x 12 fl oz
+    也还是 3 瓶 —— 用户改过的规格比模型估的可靠。没有包装单位 / 折不成整数 → None。"""
     if multi is None or ing.default_unit not in PACKAGE_UNITS:
         return None
-    each = multi[1]
-    return ing.default_unit if each / 2 < ing.grams_per_unit < each * Decimal("1.5") else None
+    exact = multi[0] * multi[1] * count / ing.grams_per_unit
+    packs = exact.quantize(Decimal(1), ROUND_HALF_UP)
+    return packs if packs >= 1 and abs(exact - packs) <= Decimal("0.25") else None
 
 
 def _package_count(quantity: Decimal | None) -> Decimal:
@@ -309,9 +316,10 @@ async def _apply_branded(
         out["ingredient_id"], out["confidence"] = same.id, "high"
         out["new_ingredient"] = None
         if same.default_unit in PACKAGE_UNITS and same.default_unit in same.allowed_units:
-            inner = multi[0] if _multi_unit_of(same, multi) else 1
-            out["amount"], out["unit"] = _package_count(quantity) * inner, same.default_unit
-            out["amount_estimated"] = inner > 1
+            count = _package_count(quantity)
+            packs = _packs_of(same, multi, count) or count
+            out["amount"], out["unit"] = packs, same.default_unit
+            out["amount_estimated"] = packs != count
             return True
         # 之前建的没有盒 / 瓶单位(I28 修订 3 之前建的): 照旧按整包克数
         if branded.package_grams:
@@ -437,8 +445,10 @@ async def _match_food_line(
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id
-        if from_package and (pack_unit := _multi_unit_of(chosen, multi)):
-            out["amount"], out["unit"] = _package_count(quantity) * multi[0], pack_unit
+        if from_package and (
+            packs := _packs_of(chosen, multi, _package_count(quantity))
+        ):
+            out["amount"], out["unit"] = packs, chosen.default_unit
         elif unit in chosen.allowed_units:
             out["amount"], out["unit"] = amount, unit
         else:
@@ -580,6 +590,85 @@ async def parse_receipt(
     return draft
 
 
+def _line_price(raw: dict) -> tuple[Decimal | None, bool]:
+    """一件多少钱, 件数可不可信。件数 > 1 但单价 × 件数对不上金额(或没印单价)→ 不可信:
+    模型会把「12 罐装」写成件数 12。"""
+    total = _dec(raw.get("total_price"))
+    count = _package_count(_dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999)))
+    if total is None or total <= 0:
+        return None, True
+    if count == 1:
+        return total, True
+    unit = _dec(raw.get("unit_price"))
+    return total / count, unit is not None and abs(unit * count - total) <= Decimal("0.05")
+
+
+def _pick_package(guess: str, options: list, price: Decimal) -> str:
+    """按价格挑包装。原来估的那种就在选项里、价格也说得过去 → 不动
+    (常识价格有误差, 14 oz $2.29 和 16 oz $2.69 分不清, 别来回跳); 否则取价格最接近的。
+    选项都离得太远 → 说明价格不可信, 保留原来估的。"""
+    sized = []
+    for o in options if isinstance(options, list) else []:
+        if isinstance(o, dict):
+            size, cost = _text(o.get("size"), 40), _dec(o.get("price"))
+            grams = _ai_package(*parsed, Decimal(1)) if (parsed := _package_size(size)) else None
+            if grams and cost and cost > 0:
+                sized.append((abs(cost - price) / price, size, grams[0]))
+    parsed = _package_size(guess)
+    mine = _ai_package(*parsed, Decimal(1)) if parsed else None
+    for gap, size, grams in sized:
+        same_count = (_multi_pack(size) or (1,))[0] == (_multi_pack(guess) or (1,))[0]
+        if mine and same_count and abs(grams - mine[0]) <= mine[0] / 10 and gap <= PRICE_KEEP:
+            return guess
+    best = min(sized, default=None)
+    return best[1] if best and best[0] <= PRICE_MAX_GAP else guess
+
+
+async def _price_packages(db: AsyncSession, user, raw_lines: list[dict]) -> None:
+    """小票没印规格的包装商品, 按价格反推规格(I29 修订 2, Logan:「不确定的都这样」)。
+    直接改 raw["package_size"]。问不到 / 超时 → 保留识别时估的, 不影响扫小票。"""
+    todo: list[tuple[dict, Decimal]] = []
+    for raw in raw_lines:
+        guess, text = _text(raw.get("package_size"), 40), _text(raw.get("raw_text"), 200) or ""
+        if raw.get("kind") != "food" or not _package_size(guess) or _package_size(text):
+            continue                        # 散装 / 称重 / 原文印了规格的不用猜
+        multi = _multi_pack(guess)
+        price, reliable = _line_price(raw)
+        if not reliable and multi and _dec(raw.get("quantity")) == multi[0]:
+            raw["quantity"] = 1             # 件数其实是包装里的个数
+            price, reliable = _line_price(raw)
+        if price is not None and reliable:
+            todo.append((raw, price))
+    if not todo:
+        return
+    message = "\n".join(
+        f"{i}. {raw.get('brand') or ''} {_names(raw.get('names')).get('en') or ''} "
+        f"(receipt text: {_text(raw.get('raw_text'), 200)}; paid ${price:.2f})"
+        for i, (raw, price) in enumerate(todo)
+    )
+    entry = {"user_id": user.id, "kind": SIZES_LOG_KIND, "model": get_settings().gemini_model,
+             "prompt": message}
+    try:
+        result = await asyncio.wait_for(
+            ai_client.generate_package_options_raw(message), SIZES_TIMEOUT_SECONDS)
+    except (ai_client.AiError, TimeoutError) as e:
+        db.add(AiGenerationLog(**entry, status="failed", error_message=str(e) or "timeout"))
+        await db.commit()
+        return
+    db.add(AiGenerationLog(
+        **entry, status="success",
+        raw_response=json.dumps(result.tool_input, ensure_ascii=False, default=str),
+        input_tokens=result.input_tokens, output_tokens=result.output_tokens,
+    ))
+    await db.commit()
+    items = result.tool_input.get("items")
+    for item in items if isinstance(items, list) else []:
+        index = item.get("index") if isinstance(item, dict) else None
+        if isinstance(index, int) and 0 <= index < len(todo):
+            raw, price = todo[index]
+            raw["package_size"] = _pick_package(raw["package_size"], item.get("options"), price)
+
+
 async def _prefetch_branded(raw_lines: list[dict]) -> dict[int, usda.BrandedMatch]:
     """有牌子的食物行并行查 USDA 品牌库(I28)→ {行下标: 商品}。没对上 / 出错的不在里面。
     每个查询 3 秒超时 + Redis 缓存 30 天; 兜底模型重读时同样的查询直接命中缓存。"""
@@ -624,7 +713,9 @@ async def _build_draft(
         return None
     purchased_at = _date(ti.get("purchased_at"), today)
     expiry_base = purchased_at or today
-    branded = await _prefetch_branded(raw_lines)
+    branded, _ = await asyncio.gather(
+        _prefetch_branded(raw_lines), _price_packages(db, user, raw_lines),
+    )
     lines: list[DraftLine] = []
     for i, raw in enumerate(raw_lines):
         raw_text = _text(raw.get("raw_text"), 200)

@@ -248,6 +248,7 @@ function FoodEditPanel({ line, onSave, onCancel }) {
         serving: '', calories: '', protein: '', carbs: '', fat: '',
         ...line.foodForm,
         name: localNameOf(line.newIngredient, lang),
+        pack: line.newIngredient.package_grams ? String(Number(line.newIngredient.package_grams)) : '',
     }))
     const [error, setError] = useState(null)
     const put = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setError(null) }
@@ -281,6 +282,10 @@ function FoodEditPanel({ line, onSave, onCancel }) {
                     onChange={put('name')}
                 />
             </label>
+            {packageUnitOf(line) && field('pack', t(
+                packageUnitOf(line) === '瓶' ? 'receipt.packSizeMl' : 'receipt.packSizeG',
+                { unit: unitLabel(packageUnitOf(line)) },
+            ))}
             <p className="text-xs text-slate-500">{t('receipt.labelHint')}</p>
             {field('serving', t('receipt.serving'))}
             <div className="grid grid-cols-2 gap-2">
