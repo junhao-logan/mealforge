@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import date, timedelta
 from decimal import Decimal, InvalidOperation
 
@@ -217,6 +218,25 @@ LIQUID_PACKAGE_UNIT = "瓶"
 PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT)
 
 
+_PACKAGE_SIZE_RE = re.compile(
+    r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b", re.IGNORECASE)
+_PINT_ML = Decimal("473.176")
+
+
+def _package_size(text: str | None) -> tuple[Decimal, str] | None:
+    """模型给的 package_size(「52 fl oz」「14 oz」)→ (数, 单位); 认不出 → None。
+    pt 不在固定换算里, 这里折成 ml。"""
+    m = _PACKAGE_SIZE_RE.search(text or "")
+    if not m:
+        return None
+    n = Decimal(m.group(1))
+    unit = re.sub(r"[.\s]+", " ", m.group(2).lower()).strip()
+    unit = {"fl oz": "fl oz", "lbs": "lb"}.get(unit, unit)
+    if unit == "pt":
+        return n * _PINT_ML, "ml"
+    return (n, unit) if n > 0 else None
+
+
 def _ai_package(amount: Decimal | None, unit: str | None, count: Decimal):
     """品牌库没写整包净重时, 用模型估的量(规则 4: 这一行的总量)折成一包多少克 + 单位词。
     液体按 1 ml ≈ 1 g(牛奶 1.03、奶油 0.99, 够用)。估不出 → None。"""
@@ -241,6 +261,7 @@ def _package_count(quantity: Decimal | None) -> Decimal:
 async def _apply_branded(
     db: AsyncSession, user, out: dict, branded: usda.BrandedMatch, quantity: Decimal | None,
     ai_amount: Decimal | None = None, ai_unit: str | None = None,
+    ai_package: tuple[Decimal, str] | None = None,
 ) -> bool:
     """品牌库对上了(I28): 之前建过同一商品 → 它排第一、high; 否则给「品牌商品」新食物草稿,
     没有库里完全对上的食材(high)时预选它(ingredient_id 置空, 前端就预选新食物)、算 medium。
@@ -277,8 +298,11 @@ async def _apply_branded(
             package = (Decimal(str(branded.package_grams)), PACKAGE_UNIT)
             estimated = False
         else:
-            # 品牌库没写整包净重(Doritos、Fairlife 牛奶等常见): 用模型按常见规格估的
-            package, estimated = _ai_package(ai_amount, ai_unit, count), True
+            # 品牌库没写整包净重(Doritos、Fairlife 牛奶等常见): 用模型给的一包规格
+            # (package_size, 已是一包); 没给再用这一行总量 ÷ 件数
+            package = (_ai_package(*ai_package, Decimal(1)) if ai_package
+                       else _ai_package(ai_amount, ai_unit, count))
+            estimated = True
         out["new_ingredient"] = NewIngredientDraft(
             name=en,
             names={"en": en, **({"zh": f"{branded.brand} {zh}"[:200]} if zh else {})},
@@ -364,7 +388,8 @@ async def _match_food_line(
     out["amount_estimated"] = amount_estimated and out.get("amount") is not None
     if branded is not None:
         quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
-        if await _apply_branded(db, user, out, branded, quantity, amount, unit):
+        package_size = _package_size(_text(raw.get("package_size"), 40))
+        if await _apply_branded(db, user, out, branded, quantity, amount, unit, package_size):
             source = "branded"
     out["prediction"] = LinePrediction(
         ingredient_id=out.get("ingredient_id"),
