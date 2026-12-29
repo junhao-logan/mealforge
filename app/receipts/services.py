@@ -221,6 +221,8 @@ PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT)
 _PACKAGE_SIZE_RE = re.compile(
     r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b", re.IGNORECASE)
 _PINT_ML = Decimal("473.176")
+# 称重商品小票上写着「0.66 lb @ 1.29 USD/lb」: 量直接从原文读, 不靠模型
+_WEIGHED_RE = re.compile(r"(\d*\.?\d+)\s*(lbs?|kg|oz|g)\s*@", re.IGNORECASE)
 
 
 def _package_size(text: str | None) -> tuple[Decimal, str] | None:
@@ -294,14 +296,17 @@ async def _apply_branded(
     else:
         zh, en = names.get("zh"), branded.display_name()[:200]
         count = _package_count(quantity)
-        if branded.package_grams:
-            package = (Decimal(str(branded.package_grams)), PACKAGE_UNIT)
-            estimated = False
+        usda_grams = Decimal(str(branded.package_grams)) if branded.package_grams else None
+        guess = _ai_package(*ai_package, Decimal(1)) if ai_package else None
+        if usda_grams and guess and not guess[0] / 2 <= usda_grams <= guess[0] * 2:
+            # 品牌库那条是别的规格(实测: House Foods 豆腐配到 1190 g 的多盒装, 小票买的是单盒)
+            usda_grams = None
+        if usda_grams:
+            package, estimated = (usda_grams, PACKAGE_UNIT), False
         else:
             # 品牌库没写整包净重(Doritos、Fairlife 牛奶等常见): 用模型给的一包规格
             # (package_size, 已是一包); 没给再用这一行总量 ÷ 件数
-            package = (_ai_package(*ai_package, Decimal(1)) if ai_package
-                       else _ai_package(ai_amount, ai_unit, count))
+            package = guess if ai_package else _ai_package(ai_amount, ai_unit, count)
             estimated = True
         out["new_ingredient"] = NewIngredientDraft(
             name=en,
@@ -364,6 +369,10 @@ async def _match_food_line(
     # 量没给全时用一包规格 × 件数(I28 修订 7): 没对上品牌库的包装商品(鲜蘑菇 8 oz)也不留空
     quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
     package_size = _package_size(_text(raw.get("package_size"), 40))
+    weighed = _WEIGHED_RE.search(_text(raw.get("raw_text"), 200) or "")
+    if weighed and Decimal(weighed.group(1)) > 0:
+        weight_unit = weighed.group(2).lower().replace("lbs", "lb")
+        amount, unit, package_size = Decimal(weighed.group(1)), weight_unit, None
     from_package = package_size is not None and not (amount and unit)
     if from_package:
         amount, unit = package_size[0] * _package_count(quantity), package_size[1]
@@ -377,7 +386,8 @@ async def _match_food_line(
     if candidates:
         source = "ai" if candidates[0].id == ai_id else "search"
     out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
-    amount_estimated = bool(amount) and (from_package or raw.get("amount_is_estimate") is True)
+    amount_estimated = bool(amount) and not weighed and (
+        from_package or raw.get("amount_is_estimate") is True)
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id

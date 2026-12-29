@@ -2,7 +2,7 @@
 
 只搜下面固定的样例商品(公开的牌子名), 不读数据库、不读任何用户的小票记录 ——
 仓库是公开的, Actions 日志谁都能看, 这里只能打印公开信息。
-打印每次搜索的前 5 条记录(描述、brandOwner、brandName、packageWeight)、
+打印每次搜索里和商品名有词重合的前 8 条记录(描述、brandOwner、brandName、packageWeight)、
 parse_branded 选中了哪条、耗时。key 走请求头, 不会出现在日志里; 不写 Redis 缓存。
 
 由 .github/workflows/prod-readonly-check.yml 手动触发, 在 Fly 机器内运行。
@@ -27,7 +27,10 @@ async def probe(brand: str, product: str | None) -> None:
     foods = payload.get("foods") or []
     took = time.monotonic() - start
     print(f"    search {query!r}: {took:.1f}s, totalHits={payload.get('totalHits')}")
-    for f in foods[:5]:
+    # 只列和商品名有词重合的, 看得出规则为什么没选它
+    words = usda._tokens(product or "")
+    near = [f for f in foods if words & usda._tokens(f.get("description"))]
+    for f in near[:8]:
         kcal = next((n.get("value") for n in f.get("foodNutrients") or []
                      if n.get("nutrientId") in (1008, 2047, 2048)), None)
         print(f"      fdc={f.get('fdcId')} desc={f.get('description')!r} "
@@ -47,6 +50,9 @@ SAMPLES = [
     ("First Street", "mushrooms"),
     ("First Street", "heavy whipping cream"),
     ("Fairlife", "2% milk"),
+    ("NongShim", "shin ramyun"),
+    ("NongShim", "shin ramen"),
+    ("NongShim", "shin ramyun toomba"),
 ]
 
 

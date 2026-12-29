@@ -318,9 +318,39 @@ async def test_unbranded_package_size_fills_amount(api_client, monkeypatch, bran
          "package_size": "10 fl oz"},
         {**base, "raw_text": "Onion", "names": {"en": "onion"}, "amount": 1.37, "unit": "lb",
          "package_size": ""},
+        {**base, "raw_text": "Red Onions 0.66 lb @ 1.29 USD/lb", "names": {"en": "red onion"},
+         "package_size": "1 lb"},
     ))
-    mushrooms, milk, onion = (await _upload(client)).json()["lines"]
+    mushrooms, milk, onion, weighed = (await _upload(client)).json()["lines"]
     assert Decimal(mushrooms["amount"]) == 16 and mushrooms["unit"] == "oz"
     assert mushrooms["amount_estimated"] is True
     assert Decimal(milk["amount"]) == Decimal("295.7") and milk["unit"] == "g"
     assert Decimal(onion["amount"]) == Decimal("1.37") and onion["amount_estimated"] is False
+    # 原文写着称重 → 用原文的重量, 不用一包规格
+    assert Decimal(weighed["amount"]) == Decimal("0.66") and weighed["unit"] == "lb"
+    assert weighed["amount_estimated"] is False
+
+
+async def test_ramen_spellings_and_noodle_soup():
+    """辛拉面: 模型写 ramyun 或 ramen 都要对上; 方便面叫「noodle soup」不算别的食物。"""
+    shin = {"foods": [_food(20, "SHIN RAMYUN, GOURMET SPICY NOODLE SOUP", "Nongshim")]}
+    for name in ("shin ramyun", "shin ramen"):
+        assert usda.parse_branded(shin, "NongShim", name).fdc_id == "20"
+    soup = {"foods": [_food(21, "MUSHROOM NOODLE SOUP", "Nongshim")]}
+    assert usda.parse_branded(soup, "NongShim", "mushrooms") is None
+
+
+async def test_package_far_from_receipt_uses_estimate(api_client, monkeypatch, branded_api):
+    """品牌库那条是多盒装(1190 g), 小票商品常见规格是 14 oz → 用估的, 标估算。"""
+    client, _, _ = api_client
+    branded_api["responses"]["+house +foods medium tofu"] = {"foods": [
+        _food(22, "MEDIUM FIRM TOFU", "House Foods", kcal=70, package="42 oz/1190 g")]}
+    line = {"raw_text": "House Foods Tofu", "kind": "food", "total_price": 2.79,
+            "brand": "House Foods", "names": {"en": "medium tofu"}}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        {**line, "package_size": "14 oz"}, {**line, "package_size": "36 oz"}))
+    single, multi = (await _upload(client)).json()["lines"]
+    assert Decimal(single["new_ingredient"]["package_grams"]) == Decimal("396.9")
+    assert single["amount_estimated"] is True and single["unit"] == "盒"
+    assert Decimal(multi["new_ingredient"]["package_grams"]) == 1190
+    assert multi["amount_estimated"] is False

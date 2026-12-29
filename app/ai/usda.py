@@ -39,7 +39,7 @@ DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v4:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
+BRANDED_CACHE_PREFIX = "usda:branded:v5:"   # v2: 「+牌子」搜索 + 覆盖率(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
 MIN_COVERAGE = 0.6        # 商品名的词至少 60% 出现在记录描述里(3 个词要对上 2 个)
 
@@ -181,10 +181,15 @@ def _squash(s: str) -> str:
     return re.sub(r"[^0-9a-z]", "", (s or "").lower())
 
 
+# 同一个词的不同拼法: 辛拉面模型有时写 ramyun、有时写 ramen, 包装上常写 noodle soup
+_RAMEN_WORDS = frozenset({"ramen", "ramyun", "ramyeon", "ramyum", "noodle"})
+
+
 def _tokens(s: str) -> set[str]:
     """名字里的词(小写, 去掉复数 s), 比商品名用。「2%」整个算一个词: 牛奶靠它区分脂肪含量。"""
     words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", (s or "").lower())
-    return {w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if len(w) > 1}
+    singular = (w[:-1] if len(w) > 3 and w.endswith("s") else w for w in words if len(w) > 1)
+    return {"ramen" if w in _RAMEN_WORDS else w for w in singular}
 
 
 def package_grams(text: str | None) -> float | None:
@@ -253,7 +258,10 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
         if product_words and hits < MIN_COVERAGE * len(product_words):
             continue
         extra = words - product_words - ignore
-        if product_words and extra & OTHER_FOOD_WORDS:
+        other = extra & OTHER_FOOD_WORDS
+        if "ramen" in product_words:
+            other -= {"soup"}               # 方便面包装上就叫「NOODLE SOUP」
+        if product_words and other:
             continue
         score = (hits, -len(extra))
         if best_score is None or score > best_score:

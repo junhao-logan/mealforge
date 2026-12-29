@@ -646,6 +646,7 @@
 - **修订 5（模型不主动估规格，2026-12-28）**：本地用 Logan 的小票重跑，3.1 Flash-Lite 对 Fairlife 牛奶、First Street 奶油等**都不填** amount（规则 4 允许「猜不到就不填」），修订 4 等于没生效。改成同 brand 一样的做法：新增**必填**字段 `package_size`（一包的净重 / 容量，如「52 fl oz」，没印就按常见规格估，散装 / 非食物写空字符串）。重跑两次都给全了（牛奶 52 fl oz、奶油 16 fl oz、豆腐 14 oz）。品牌库没写整包净重时优先用它，没有再用 amount ÷ 件数。
 - **修订 6（鲜蘑菇 ≠ 蘑菇意面酱，2026-12-28）**：First Street「mushrooms」配成了「Hearty mushroom pasta sauce」——商品名只有一个词，60% 覆盖率拦不住。加一份「做成了别的东西」的词表 `OTHER_FOOD_WORDS`（sauce / soup / pizza / salad…）：描述里有、商品名里没有 → 不要，退回通用食材那条路。对上的词一样多时，改取多余词最少的那条。代价：小票名省略了「sauce」的酱会对不上品牌，退回通用做法。上线后实测又补两处：蘑菇改配成了罐头「Mushrooms pieces & stems」→ 词表加 stem / canned / pickled / dried 等；Fairlife「2% milk」配成了没写脂肪含量的「Milk, ultra-filtered」（「2」是单字符被丢掉了）→「2%」整个算一个词，必须对上。缓存前缀换 v4。
 - **修订 7（没对上品牌的包装商品也预填量，2026-12-28）**：修订 6 之后鲜蘑菇退回通用食材，模型又没给 amount，数量会是空的。模型没给全 amount + unit 时，用 `package_size` × 件数预填并标「估算」（按克记的液体按 1 ml ≈ 1 g）。
+- **修订 8（辛拉面 / 豆腐规格 / 过期日，2026-12-28）**：① 辛拉面对不上：修订 6 的词表把方便面包装上的「NOODLE SOUP」当成了汤 → 商品是拉面时放行 soup；ramen / ramyun / noodle 算同一个词；提示词要求产品名写全（shin ramyun toomba）。② House Foods 豆腐配到 1190 g 的多盒装：品牌库的整包净重和模型估的一包规格差 2 倍以上 → 用估的、标估算。③ 加了 package_size 后模型常整张小票不给 shelf_life_days（本地 4 次里 3 次）→ 和 location 一起改成必填（非食物写 0）；同样的原因 names 也改成必填。④ 称重商品（「0.66 lb @ 1.29 USD/lb」）的量直接从原文读，不会被一包规格盖掉。缓存前缀 v5。
 
 ---
 
