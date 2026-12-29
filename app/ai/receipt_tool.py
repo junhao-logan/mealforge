@@ -81,8 +81,7 @@ RECEIPT_SYSTEM_PROMPT = (
     "heavy whipping cream → \"16 fl oz\", 一盒豆腐 → \"14 oz\"), "
     "里面有多个独立小包 / 小瓶的(泡面连包、多瓶饮料、连杯酸奶)写「个数 x 每个的规格」, "
     "小票没印个数就按这个价格最常见的连包估(如一袋 Shin Ramyun Toomba → \"4 x 4.83 oz\", "
-    "6 瓶装啤酒 → \"6 x 12 fl oz\"), 不要只写一小包的重量; "
-    ""
+    "$9 左右的 Budweiser Cans → \"3 x 25 fl oz\"), 不要只写一小包的重量; "
     "其他的格式「数字 单位」, 单位用 g / kg / oz / lb / ml / l / fl oz / pt / qt / gal; "
     "散装称重的蔬果肉类、非食物写空字符串 \"\"。\n"
     "4. amount + unit = 这一行实际买到的食物总量: 「EGGS 18CT」买了 2 件 → 36 个; "
@@ -205,3 +204,42 @@ def build_receipt_message(
     if language:
         parts.append(f"【界面语言】: {language}(names 仍然 en 和 zh 都给)")
     return "\n\n".join(parts)
+
+
+# ── 没印规格的商品: 按价格反推(I29 修订 2) ──
+# 识别时一次问完, 小模型不看价格(实测: 提示词写了 $9 的啤酒是 3 大罐, 仍答 12 罐)。
+# 所以单独问一次「有哪几种包装、各卖多少钱」(只发文字), 由代码挑价格最接近的。
+PACKAGE_OPTIONS_PROMPT = (
+    "You know US supermarket packaging and shelf prices. For each packaged grocery item, list "
+    "every package size that exact product is commonly sold in at US supermarkets (2-5 options, "
+    "including multi-packs and packs of large cans), each with its typical current shelf price "
+    "in USD. Give the real price of each size; do not adjust prices to match the paid price.\n"
+    "size format: \"14 oz\" for a single package, or \"N x size\" for packs of individually "
+    "wrapped pieces, cans or bottles, e.g. \"4 x 4.83 oz\", \"12 x 12 fl oz\". "
+    "Units: g, kg, oz, lb, ml, l, fl oz, pt, qt, gal.\n"
+    "Facts: domestic lager sold as \"Cans\" (Budweiser, Bud Light, Coors) comes in "
+    "3 x 25 fl oz at about $9; a 12-pack of 12 fl oz cans is about $15. "
+    "Shin Ramyun Toomba comes in 4 x 4.83 oz at about $6.50.\n"
+    "Always answer by calling save_package_options."
+)
+
+PACKAGE_OPTIONS_TOOL = {
+    "name": "save_package_options",
+    "description": "Save the package sizes and typical prices of each item",
+    "input_schema": {
+        "type": "object",
+        "properties": {"items": {"type": "array", "items": {
+            "type": "object",
+            "properties": {
+                "index": {"type": "integer", "description": "the item number in the list"},
+                "options": {"type": "array", "items": {
+                    "type": "object",
+                    "properties": {"size": {"type": "string"}, "price": _NUM},
+                    "required": ["size", "price"],
+                }},
+            },
+            "required": ["index", "options"],
+        }}},
+        "required": ["items"],
+    },
+}

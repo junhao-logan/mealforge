@@ -1,6 +1,7 @@
 # tests/receipts/test_receipt_branded.py
 """小票里的品牌商品(I28): USDA 品牌库挑记录、识别时作为候选、确认时建成 usda_branded 食材。
 USDA 和 AI 一律 mock; 缓存换成内存版(CI 没有 Redis)。"""
+import copy
 from decimal import Decimal
 
 import pytest
@@ -72,7 +73,7 @@ def branded_api(monkeypatch):
 
 def _receipt(*lines):
     async def fake(prompt, data, mime_type, model=None):
-        return AiResult(tool_input={"is_receipt": True, "lines": list(lines)},
+        return AiResult(tool_input={"is_receipt": True, "lines": copy.deepcopy(list(lines))},
                         input_tokens=1500, output_tokens=700)
     return fake
 
@@ -514,3 +515,54 @@ async def test_multi_pack_counts_inner_packs(api_client, monkeypatch, branded_ap
     assert resp.status_code == 201, resp.text
     items = (await client.get("/inventory")).json()
     assert "547.6" in str(items)
+
+
+async def test_known_pack_size_beats_model_guess():
+    """用户改过「1 瓶 = 739 克」: 再扫时模型估 6 x 12 fl oz(总量差不多)也是 3 瓶。"""
+    beer = Ingredient(name="beer", default_unit="瓶", grams_per_unit=Decimal("739"))
+    assert services._packs_of(beer, services._multi_pack("6 x 12 fl oz"), Decimal(1)) == 3
+    assert services._packs_of(beer, services._multi_pack("3 x 25 fl oz"), Decimal(2)) == 6
+    box = Ingredient(name="ramen", default_unit="盒", grams_per_unit=Decimal("548"))
+    assert services._packs_of(box, services._multi_pack("4 x 4.83 oz"), Decimal(1)) == 1
+    grams = Ingredient(name="rice", default_unit="g", grams_per_unit=Decimal(1))
+    assert services._packs_of(grams, services._multi_pack("4 x 4.83 oz"), Decimal(1)) is None
+
+
+async def test_unprinted_size_is_picked_by_price(api_client, monkeypatch, branded_api):
+    """没印规格的按价格挑包装: 啤酒 $8.99 = 3 大罐, 不是 12 罐; 印了规格的、称重的不问。"""
+    client, db, _ = api_client
+    asked = []
+
+    async def options(message):
+        asked.append(message)
+        return AiResult({"items": [
+            {"index": 0, "options": [{"size": "3 x 25 fl oz", "price": 8.99},
+                                     {"size": "12 x 12 fl oz", "price": 15.49}]},
+            {"index": 1, "options": [{"size": "14 oz", "price": 2.29},
+                                     {"size": "16 oz", "price": 2.69}]},
+            {"index": 7, "options": []}, "junk",
+        ]}, 300, 200)
+    monkeypatch.setattr(ai_client, "generate_package_options_raw", options)
+    food = {"kind": "food", "brand": ""}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        {**food, "raw_text": "Budweiser Cans", "names": {"en": "lager"}, "quantity": 12,
+         "package_size": "12 x 12 fl oz", "total_price": 8.99},
+        {**food, "raw_text": "Tofu Medium", "names": {"en": "tofu medium"},
+         "package_size": "14 oz", "total_price": 2.79},
+        {**food, "raw_text": "Chips 9 OZ", "names": {"en": "chips"},
+         "package_size": "9 oz", "total_price": 5},
+        {**food, "raw_text": "Red Onions 0.66 lb @ 1.29", "names": {"en": "red onions"},
+         "package_size": "", "total_price": 0.85},
+    ))
+    beer, tofu, chips, onions = (await _upload(client)).json()["lines"]
+    assert (Decimal(beer["amount"]), beer["unit"]) == (3, "瓶")
+    assert (Decimal(tofu["amount"]), tofu["unit"]) == (14, "oz")     # 差不多就不跳到 16 oz
+    assert (Decimal(chips["amount"]), Decimal(onions["amount"])) == (9, Decimal("0.66"))
+    assert len(asked) == 1 and "Chips" not in asked[0] and "Onions" not in asked[0]
+
+    # 问不到: 保留识别时估的
+    async def busy(message):
+        raise ai_client.AiError("503", retryable=True)
+    monkeypatch.setattr(ai_client, "generate_package_options_raw", busy)
+    resp = await _upload(client)
+    assert resp.status_code == 200 and Decimal(resp.json()["lines"][0]["amount"]) == 12

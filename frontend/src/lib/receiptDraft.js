@@ -80,6 +80,7 @@ export function withChoice(line, choice, extra = {}) {
 
 // 用户用铅笔改新食物(I29)。form: { name, serving, calories, protein, carbs, fat } 都是输入框的字符串,
 // 营养按包装的「每份」填, 这里换算成每 100 g。返回 { line } 或 { error: i18n key }。
+//   · pack = 1 盒 / 瓶 / 包多少克(知道整包净重时才有)
 //   · 营养全空 = 不改营养(只改名字); 之前手填过又清空 = 退回原来查到的
 //   · autoIngredient 记住系统给的那份, 反复改都从它出发
 const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat']
@@ -106,6 +107,8 @@ export function withFoodEdit(line, form, lang) {
     if (!name) return { error: 'ingredient.errName' }
     const { per100g, error } = per100From(form)
     if (error) return { error }
+    const pack = Number(form.pack)
+    if (line.newIngredient.package_grams && !(pack > 0 && pack < 100000)) return { error: 'receipt.errPack' }
     const auto = line.autoIngredient || line.newIngredient
     const ni = { ...auto }
     if (name !== localNameOf(auto, lang)) {
@@ -113,6 +116,11 @@ export function withFoodEdit(line, form, lang) {
         ni.name = name
         ni.names = { [lang]: name }
         if (auto.usda_description) ni.usda_name = auto.names?.en || auto.name
+    }
+    // 一瓶 / 一包多大(液体 1 ml ≈ 1 g): 用户改过就不再是估算
+    if (auto.package_grams && pack !== Number(auto.package_grams)) {
+        ni.package_grams = pack
+        ni.package_estimated = false
     }
     if (per100g) {
         Object.assign(ni, { per100g, manual_nutrition: true, fdc_id: null, usda_description: null })
