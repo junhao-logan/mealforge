@@ -1256,3 +1256,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ai/usda.py`：`OTHER_FOOD_WORDS` + 并列时取多余词最少的；「2%」算一个词；罐头 / 腌 / 干制品也排除；缓存前缀 v4
 - `app/ops/check_branded.py`：固定样例加 3 个
 - 测试 429 → 430
+
+## 2026-12-28 — 没对上品牌的包装商品用一包规格预填量（I28 修订 7）
+
+- `app/receipts/services.py`：amount / unit 没给全时用 `package_size` × 件数，标估算
+- 测试 430 → 431

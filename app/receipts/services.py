@@ -361,12 +361,23 @@ async def _match_food_line(
     if raw.get("amount_is_estimate") is True and unit in ("g", "ml") and amount and amount < 10:
         # 实测(I26): 小模型猜不出规格时会填「1 g」凑数; 不到 10 克 / 毫升的包装估算不可信
         amount = None
+    # 量没给全时用一包规格 × 件数(I28 修订 7): 没对上品牌库的包装商品(鲜蘑菇 8 oz)也不留空
+    quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
+    package_size = _package_size(_text(raw.get("package_size"), 40))
+    from_package = package_size is not None and not (amount and unit)
+    if from_package:
+        amount, unit = package_size[0] * _package_count(quantity), package_size[1]
+        fits = candidates[0].allowed_units if candidates else GRAM_UNITS
+        if unit not in fits and "g" in fits and (unit == "ml" or unit in FIXED_CONVERSIONS["ml"]):
+            # 按克记的液体(牛奶): 1 ml ≈ 1 g
+            factor = FIXED_CONVERSIONS["ml"].get(unit, Decimal(1))
+            amount, unit = (amount * factor).quantize(Decimal("0.1")), "g"
 
     source = None
     if candidates:
         source = "ai" if candidates[0].id == ai_id else "search"
     out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
-    amount_estimated = bool(amount) and raw.get("amount_is_estimate") is True
+    amount_estimated = bool(amount) and (from_package or raw.get("amount_is_estimate") is True)
     if candidates:
         chosen = candidates[0]
         out["ingredient_id"] = chosen.id
@@ -387,8 +398,6 @@ async def _match_food_line(
             out["amount"], out["unit"] = (amount, unit) if gram_ok else (None, "g")
     out["amount_estimated"] = amount_estimated and out.get("amount") is not None
     if branded is not None:
-        quantity = _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999))
-        package_size = _package_size(_text(raw.get("package_size"), 40))
         if await _apply_branded(db, user, out, branded, quantity, amount, unit, package_size):
             source = "branded"
     out["prediction"] = LinePrediction(

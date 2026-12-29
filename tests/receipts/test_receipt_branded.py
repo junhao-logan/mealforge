@@ -304,3 +304,23 @@ async def test_no_package_weight_uses_ai_estimate_as_bottle(api_client, monkeypa
     ing = (await db.execute(
         select(Ingredient).where(Ingredient.nutrition_ref_fdc_id == "9"))).scalar_one()
     assert ing.default_unit == "瓶" and ing.grams_per_unit == Decimal("1537.8")
+
+
+async def test_unbranded_package_size_fills_amount(api_client, monkeypatch, branded_api):
+    """没对上品牌库、模型也没给量的包装商品: 用一包规格 × 件数预填并标估算, 不留空。"""
+    client, db, user = api_client
+    await make_ingredient(db, "milk", name_i18n={"en": "milk", "zh": "牛奶"})
+    base = {"kind": "food", "total_price": 3.99, "brand": ""}
+    monkeypatch.setattr(ai_client, "generate_receipt_raw", _receipt(
+        {**base, "raw_text": "Mushrooms", "names": {"en": "mushrooms"}, "quantity": 2,
+         "package_size": "8 oz"},
+        {**base, "raw_text": "Milk", "names": {"en": "milk"}, "amount": 1,
+         "package_size": "10 fl oz"},
+        {**base, "raw_text": "Onion", "names": {"en": "onion"}, "amount": 1.37, "unit": "lb",
+         "package_size": ""},
+    ))
+    mushrooms, milk, onion = (await _upload(client)).json()["lines"]
+    assert Decimal(mushrooms["amount"]) == 16 and mushrooms["unit"] == "oz"
+    assert mushrooms["amount_estimated"] is True
+    assert Decimal(milk["amount"]) == Decimal("295.7") and milk["unit"] == "g"
+    assert Decimal(onion["amount"]) == Decimal("1.37") and onion["amount_estimated"] is False
