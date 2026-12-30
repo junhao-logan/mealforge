@@ -22,7 +22,7 @@ The frontend is a static SPA on Cloudflare Pages' CDN. It calls the FastAPI back
 
 Redis caches computed daily nutrition summaries and is treated as a disposable accelerator — if it is unavailable, requests fall through to Postgres and still succeed. Database schema is managed by Alembic, applied automatically on each deploy via Fly's release command.
 
-Users can also connect their own AI assistant. The backend exposes a read-only [MCP](https://modelcontextprotocol.io) endpoint at `/mcp`, so an MCP client such as Claude or ChatGPT can answer questions from the user's own inventory, nutrition and recipes. Clerk acts as the OAuth authorization server; the API accepts only tokens issued for that endpoint and runs every tool in a read-only Postgres transaction.
+The backend also contains an optional read-only [MCP](https://modelcontextprotocol.io) endpoint, off by default and disabled in production. When `MCP_RESOURCE_URL` is set, an MCP client can query the user's own inventory, nutrition and recipes, with Clerk as the OAuth authorization server and every tool running in a read-only Postgres transaction.
 
 CI/CD runs on GitHub Actions: pushing to `main` runs the full test suite against an ephemeral Postgres, and only a passing suite triggers deployment to Fly.io.
 
