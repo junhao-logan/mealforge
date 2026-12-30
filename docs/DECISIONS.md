@@ -1522,6 +1522,21 @@ Step 6 在 Cloudflare Pages 配置构建环境变量时需要这份清单，故�
 - **备选（否决）**：只钉版本标签（可读但仍可变）；不加 Dependabot、手动升级（个人项目一定会忘）；`[tool.uv] required-version`（只约束本地，不解决 Docker / CI 拿最新）
 - **验证**：容器内用 uv 0.13.15 跑 `uv sync --locked`（锁文件未变）+ Docker 同款 `uv sync --frozen --no-dev --no-install-project` + ruff + 迁移 + 308 测试；digest 由 ghcr.io 清单接口取得；部署步骤只在 main 上跑，合并后确认
 
+### DEP15 — 开发流程写成仓库内的 skill（改写自 Superpowers）✅ 2026-12-30
+
+- **问题**：工作规则（先方案后代码、文档随 PR、自动合并但可撤回等）散在聊天和项目记忆里，每个云端线程理解不一；写测试、查 bug、审查没有固定做法。
+- **决定**：`.claude/skills/` 放 6 个中文 skill（`mf-plan` / `mf-tdd` / `mf-debug` / `mf-verify` / `mf-review` / `mf-ship`），改写自 obra/superpowers v7.1.0（MIT，来源和许可证见 `.claude/skills/THIRD_PARTY.md`），根目录 `CLAUDE.md` 写明什么阶段读哪个。
+- **和上游不同的地方**：
+  - 方案只确认一次（上游要确认方案、设计文档、实现计划），决策进本文件，不另建设计文档目录
+  - CI 全绿自动合并（上游每次都问）；删数据、不可逆迁移、生产操作仍先问
+  - 先写测试只管后端；先写了代码时补「改坏会变红」的验证，不要求删掉重来
+  - 平时自查 diff；只有迁移、鉴权 / 数据隔离、删改数据的 PR 派 1 个独立审查子代理
+  - 预留给以后升级的代码保留，不按 YAGNI 删
+- **为什么不直接装插件**：它的 SessionStart hook 要求「1% 可能适用就必须用」，并默认推荐每个小任务一写一审两个子代理，用量大；几处规则和本项目直接冲突；上游更新会改变行为。
+- **为什么要有 `CLAUDE.md` 索引**：云端项目线程不从仓库目录启动，仓库里的 skill 不一定被自动识别；索引让 Claude 直接按路径读文件，不依赖识别。
+- **代价**：上游的改进要手动搬；规则改了要同步改 skill。
+- **备选（否决）**：原样装插件（见上）；全部写进一个 `CLAUDE.md`（每次都整份加载，太长）；addyosmani/agent-skills（26 个，更重）。
+
 ## Week 11 部署收尾（2026-08-23）
 
 **全部完成**：后端 Fly（https://mealforge.fly.dev）+ 前端 Cloudflare Pages
