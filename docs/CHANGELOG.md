@@ -1326,3 +1326,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/auth/dependencies.py`：`decode_clerk_jwt` 可校验 `aud`；`recommend_recipes` 加 `usable_on`（不算过期批次，默认不变）
 - 新依赖 `mcp`，新配置 `MCP_RESOURCE_URL`（空 = 关闭）
 - 测试 444 → 468
+
+## 2026-12-30 — 关闭 MCP 接口（D-AI13 修订）
+
+- `fly.toml`：`MCP_RESOURCE_URL` 设为空，线上 `/mcp` 不再存在；代码和测试保留
+- App 内 AI 聊天先搁置
