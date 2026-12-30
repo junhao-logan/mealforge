@@ -1331,3 +1331,9 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - `fly.toml`：`MCP_RESOURCE_URL` 设为空，线上 `/mcp` 不再存在；代码和测试保留
 - App 内 AI 聊天先搁置
+
+## 2026-12-30 — 开发流程 skill（DEP15）
+
+- `.claude/skills/`：6 个 `mf-*` skill，改写自 obra/superpowers v7.1.0（MIT），附来源和许可证
+- `CLAUDE.md`：工作约定和 skill 索引
+- 不改应用代码，测试数不变（468）
