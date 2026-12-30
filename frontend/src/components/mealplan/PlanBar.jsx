@@ -89,9 +89,6 @@ export function PlanBar({ plans, activePlanId, onSelect, onChanged }) {
                                 onChange={(e) => setNewName(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && createPlan()}
                             />
-                            <p className="mt-1 text-xs text-slate-400">
-                                {t('mealPlans.planHint')}
-                            </p>
                         </div>
                         {error && <p className="text-sm text-red-500">{error}</p>}
                         <button

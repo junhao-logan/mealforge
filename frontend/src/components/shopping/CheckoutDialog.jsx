@@ -72,9 +72,6 @@ export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, o
                     <DialogTitle>{t('shopping.checkoutTitle')}</DialogTitle>
                 </DialogHeader>
                 <div className="space-y-4">
-                    <p className="text-sm text-slate-500">
-                        {t('shopping.checkoutDesc')}
-                    </p>
                     <div className="max-h-80 space-y-2 overflow-y-auto">
                         {checkoutItems.map(({ item, name, unit, amount }) => (
                             <div key={item.id} className="rounded-lg border border-slate-200 p-3">

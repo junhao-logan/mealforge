@@ -66,9 +66,6 @@ export function PurchaseDialog({ open, listId, item, itemName, onClose, onPurcha
                                 value={amount}
                                 onChange={(e) => setAmount(e.target.value)}
                             />
-                            <p className="mt-1 text-xs text-slate-400">
-                                {t('shopping.purchaseHint')}
-                            </p>
                         </div>
                     ) : (
                         <p className="text-sm text-slate-500">{t('shopping.noRestock')}</p>

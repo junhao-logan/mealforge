@@ -167,10 +167,6 @@ export function NutritionPage() {
                     </button>
                 </div>
             </div>
-
-            <p className="mt-4 text-center text-xs text-slate-400">
-                {t('nutrition.formulaNote')}
-            </p>
         </div>
     )
 }

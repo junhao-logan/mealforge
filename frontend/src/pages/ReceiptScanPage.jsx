@@ -129,7 +129,6 @@ export function ReceiptScanPage() {
                 <BackTitle onBack={() => navigate('/inventory')} title={t('receipt.title')} />
                 {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
                 <ReceiptFilePicker onFile={read} />
-                <p className="mt-3 text-center text-xs text-slate-400">{t('receipt.pickHint')}</p>
             </div>
         )
     }
