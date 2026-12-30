@@ -84,10 +84,6 @@ export function GenerateRecipeDialog({ onGenerated }) {
                 </DialogHeader>
 
                 <div className="space-y-4">
-                    <p className="text-sm text-slate-500">
-                        {t('recipes.aiDesc')}
-                    </p>
-
                     <div>
                         <label className="mb-1 block text-sm font-medium text-slate-700">{t('recipes.ingredientSource')}</label>
                         <div className="flex gap-2">
@@ -98,9 +94,6 @@ export function GenerateRecipeDialog({ onGenerated }) {
                                 {t('recipes.srcInventory')}
                             </SrcBtn>
                         </div>
-                        <p className="mt-1 text-xs text-slate-400">
-                            {t(ingredientSource === 'any' ? 'recipes.srcAnyHint' : 'recipes.srcInventoryHint')}
-                        </p>
                     </div>
 
                     <div>

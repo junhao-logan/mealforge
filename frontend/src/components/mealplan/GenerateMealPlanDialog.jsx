@@ -90,8 +90,6 @@ export function GenerateMealPlanDialog({ defaultStart, plans = [], activePlanId 
                 </DialogHeader>
 
                 <div className="space-y-4">
-                    <p className="text-sm text-slate-500">{t('mealPlans.aiDesc')}</p>
-
                     <div className="grid grid-cols-2 gap-3">
                         <div>
                             <label className="mb-1 block text-sm font-medium text-slate-700">{t('mealPlans.days')}</label>
@@ -155,9 +153,6 @@ export function GenerateMealPlanDialog({ defaultStart, plans = [], activePlanId 
                                 {t('mealPlans.srcInventory')}
                             </SrcBtn>
                         </div>
-                        {ingredientSource === 'inventory' && (
-                            <p className="mt-1 text-xs text-slate-400">{t('mealPlans.srcInventoryHint')}</p>
-                        )}
                     </div>
 
                     {/* 目标计划(生成前就选好) */}

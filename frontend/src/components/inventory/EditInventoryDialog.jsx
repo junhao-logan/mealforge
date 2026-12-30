@@ -98,7 +98,6 @@ function EditInventoryForm({ item, ingredient, onClose }) {
                     />
                 </div>
                 <UnitHint ingredient={source} amount={quantity} unit={unit} />
-                <p className="mt-1 text-xs text-slate-400">{t('inventory.editHint')}</p>
             </div>
             <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">{t('inventory.expiry')}</label>

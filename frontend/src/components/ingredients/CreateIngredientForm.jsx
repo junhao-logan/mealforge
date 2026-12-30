@@ -104,7 +104,6 @@ export function CreateIngredientForm({ initialName = '', initial = null, onCreat
                     <NutInput label={t('ingredient.carbs')} value={carbs} onChange={setCarbs} />
                     <NutInput label={t('ingredient.fat')} value={fat} onChange={setFat} />
                 </div>
-                <p className="mt-1 text-xs text-slate-400">{t('ingredient.hint')}</p>
             </div>
 
             {error && <p className="text-sm text-red-500">{error}</p>}
