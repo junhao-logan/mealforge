@@ -9,13 +9,13 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { UnitSelect } from '@/components/ingredients/UnitPicker'
-import { useIngredientSearch } from '@/hooks/useApiQuery'
+import { useIngredientSearch, useProductSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
 import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
     chosenIngredient, fmtMoney, isConfident, localNameOf, NEW, packageUnitOf, per100From, skipLine, undoChoice,
-    unitsFor, unskipLine, withChoice, withFoodEdit, withNewFoodUnit,
+    unitsFor, unskipLine, withChoice, withFoodEdit, withNewFoodUnit, withProduct,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
 
@@ -89,7 +89,12 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
                     {fmtMoney(raw.total_price, currency, i18n.language)}
                 </span>
             </div>
-            {!line.checked && (
+            {!line.checked && raw.vague && (
+                <div className="mt-0.5 text-xs text-amber-700">
+                    {t('receipt.vague', { name: [raw.brand, aiName].filter(Boolean).join(' ') })}
+                </div>
+            )}
+            {!line.checked && !raw.vague && (
                 <div className="mt-0.5 text-xs text-amber-700">
                     {aiName && !confident ? t('receipt.aiThinks', { name: aiName }) + ' · ' : ''}{t('receipt.pickToAdd')}
                 </div>
@@ -163,7 +168,10 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
 
             {searching && (
                 <SearchPanel
-                    initial={aiName || ''}
+                    initial={raw.vague ? '' : aiName || ''}
+                    english={raw.names?.en}
+                    brand={raw.brand || ''}
+                    onPickProduct={(p) => { onChange(withProduct(line, p)); setSearching(false) }}
                     onPick={(ing) => choose(ing.id, { picked: ing })}
                     onCreate={(name) => choose(NEW, { newIngredient: { name, names: {} }, autoIngredient: null, foodForm: null })}
                 />
@@ -308,8 +316,8 @@ function FoodEditPanel({ line, onSave, onCancel }) {
     )
 }
 
-// 行内搜索: 搜食材库, 或用输入的名字建成新食物
-function SearchPanel({ initial, onPick, onCreate }) {
+// 行内搜索: 我的食材 + 包装商品(I32, 选中即带营养和包装大小), 或用输入的名字建成新食物
+function SearchPanel({ initial, english, brand, onPick, onPickProduct, onCreate }) {
     const { t } = useTranslation()
     const [query, setQuery] = useState(initial)
     const debounced = useDebounce(query.trim(), 300)
@@ -317,16 +325,21 @@ function SearchPanel({ initial, onPick, onCreate }) {
         { limit: 8, name: debounced },
         { enabled: debounced.length > 0 },
     )
+    // 商品库是英文的: 没改过搜索词就直接用识别出来的英文名, 省一次翻译
+    const typed = useDebounce(query.trim(), 600)
+    const { products, loading: loadingProducts, failed } = useProductSearch(
+        typed && typed === initial && english ? english : typed, brand,
+    )
     return (
         <div className="mt-2 space-y-1 rounded-md border border-slate-200 bg-slate-50 p-2">
             <input
                 autoFocus
                 className="w-full rounded-md border border-slate-300 px-2 py-1.5 text-sm"
-                placeholder={t('recipes.searchPh')}
+                placeholder={brand ? t('receipt.searchBrandPh', { brand }) : t('recipes.searchPh')}
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
             />
-            {loading && <p className="px-1 py-1 text-xs text-slate-400">{t('common.loading')}</p>}
+            {results.length > 0 && <SectionTitle>{t('receipt.myFoods')}</SectionTitle>}
             {!loading && results.map((ing) => (
                 <button
                     key={ing.id}
@@ -335,6 +348,30 @@ function SearchPanel({ initial, onPick, onCreate }) {
                     onClick={() => onPick(ing)}
                 >
                     {localName(ing.name, ing.name_i18n)}
+                </button>
+            ))}
+            {typed.length > 1 && <SectionTitle>{t('receipt.products')}</SectionTitle>}
+            {typed.length > 1 && loadingProducts && <p className="px-2 py-1 text-xs text-slate-400">{t('receipt.searchingProducts')}</p>}
+            {typed.length > 1 && !loadingProducts && products.length === 0 && (
+                <p className="px-2 py-1 text-xs text-slate-400">{t(failed ? 'receipt.productsFailed' : 'receipt.noProducts')}</p>
+            )}
+            {!loadingProducts && products.map((p, i) => (
+                <button
+                    key={`${p.fdc_id || p.name}-${i}`}
+                    type="button"
+                    className="block w-full rounded px-2 py-1.5 text-left hover:bg-white"
+                    onClick={() => onPickProduct(p)}
+                >
+                    <span className="block text-sm text-slate-800">{localName(p.name, p.names)}</span>
+                    <span className="block text-xs text-slate-500">
+                        {[
+                            !p.brand && t('receipt.genericFood'),
+                            p.package_grams && fmtAmount(p.package_grams, 'g'),
+                            p.per100g?.calories != null
+                                ? t('receipt.kcal100', { kcal: Math.round(Number(p.per100g.calories)) })
+                                : t('receipt.nutritionNone'),
+                        ].filter(Boolean).join(' · ')}
+                    </span>
                 </button>
             ))}
             {query.trim() && (
@@ -348,4 +385,8 @@ function SearchPanel({ initial, onPick, onCreate }) {
             )}
         </div>
     )
+}
+
+function SectionTitle({ children }) {
+    return <p className="px-2 pt-1.5 text-[11px] font-medium text-slate-400">{children}</p>
 }

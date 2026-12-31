@@ -204,6 +204,15 @@
     "packSizeG": "Weight of 1 {{unit}} in grams",
     "errPack": "Enter the package size",
     "search": "Search",
+    "vague": "The receipt only says “{{name}}”. Search to pick which one.",
+    "searchBrandPh": "Search {{brand}}, e.g. garlic powder",
+    "myFoods": "My foods",
+    "products": "Products",
+    "searchingProducts": "Searching products…",
+    "noProducts": "No products found. Try other words.",
+    "productsFailed": "Product search failed. Try again later.",
+    "genericFood": "Generic",
+    "kcal100": "{{kcal}} kcal/100 g",
     "estimated": "Estimate"
   },
   "ingredient": {

@@ -161,7 +161,8 @@ async def test_branded_lookup_caches_hits_and_misses(branded_api):
     assert a == b and a.fdc_id == "2"
     assert await usda.branded_lookup("Nobody", "thing") is None
     assert await usda.branded_lookup("Nobody", "thing") is None
-    assert branded_api["calls"] == ["+alexia sweet potato waffle fries", "+nobody thing"]
+    assert branded_api["calls"] == [
+        "+alexia sweet potato waffle fries", "+nobody thing", "+nobody +thing"]
     assert await usda.branded_lookup(None, "thing") is None         # 没牌子不查
 
 

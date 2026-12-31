@@ -27,13 +27,13 @@ export function initLines(draft) {
     return draft.lines.map((ln, i) => {
         const base = { key: i, raw: ln }
         if (ln.kind !== 'food') return base
-        const confident = isConfident(ln)
+        const confident = isConfident(ln) && !ln.vague     // 只写了大类(「SPICE」): 等用户选(I32)
         // 低把握也先放上最像的那个(或「新食物」), 只是不勾
         const choice = ln.ingredient_id ?? (ln.new_ingredient ? NEW : null)
         const named = Object.values(ln.names || {}).some(Boolean)
         return {
             ...base,
-            checked: choice === NEW ? named || confident : confident && choice != null,
+            checked: ln.vague ? false : choice === NEW ? named || confident : confident && choice != null,
             choice,
             picked: null,                  // 搜索选中的食材(不在候选里时)
             // 「建成新食物」用的名字: 草稿给的, 或用户在搜索框里输入后点「建成新食物」
@@ -76,6 +76,14 @@ export function withChoice(line, choice, extra = {}) {
         next.amount = ''
     }
     return next
+}
+
+// 选中搜到的商品(I32): 名字、营养、包装大小一起带上; 知道整包多重就按「几盒」入库
+export function withProduct(line, product) {
+    const next = withChoice(line, NEW, { newIngredient: product, autoIngredient: null, foodForm: null })
+    if (!product.package_grams) return next
+    const n = Number(line.raw.quantity)
+    return { ...next, unit: product.package_unit || PACKAGE_UNIT, amount: String(Number.isInteger(n) && n > 0 ? n : 1) }
 }
 
 // 用户用铅笔改新食物(I29)。form: { name, serving, calories, protein, carbs, fat } 都是输入框的字符串,
