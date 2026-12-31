@@ -14,6 +14,7 @@ from app.ingredients.access import (
     FUZZY_THRESHOLD,
     ensure_visible_ingredients,
     fuzzy_eligible,
+    local_name,
     localized_sort_key,
     name_contains,
     name_match_rank,
@@ -27,6 +28,7 @@ from app.ingredients.schemas import (
     IngredientCreate,
     IngredientNutritionUpdate,
     IngredientRead,
+    IngredientRename,
     IngredientUnitCreate,
     IngredientUnitSize,
 )
@@ -197,6 +199,40 @@ async def _visible_ingredient(db: AsyncSession, user: User, ingredient_id: int) 
     return (await ensure_visible_ingredients(db, user.id, [ingredient_id]))[ingredient_id]
 
 
+async def _own_ingredient(db: AsyncSession, user: User, ingredient_id: int) -> Ingredient:
+    """取一个自己建的食材。内置食材大家共用, 不能改 → 403; 看不见 → 404。"""
+    ing = await _visible_ingredient(db, user, ingredient_id)
+    if ing.created_by_user_id != user.id:
+        raise AppError(
+            403, "ingredient.not_editable", f"'{ing.name}' is built in and cannot be edited",
+            name=ing.name, name_i18n=ing.name_i18n or {},
+        )
+    return ing
+
+
+@router.patch("/{ingredient_id}", response_model=IngredientRead)
+async def rename_ingredient(
+    ingredient_id: int,
+    payload: IngredientRename,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> Ingredient:
+    """给自己的食材改名(I34)。改当前语言看到的那个名字, 其他语言的留着:
+    再扫小票时还能靠英文名认出来。看到的就是规范名时, 规范名一起改。"""
+    ing = await _own_ingredient(db, user, ingredient_id)
+    names = dict(ing.name_i18n or {})
+    shown = local_name(ing.name, names, payload.lang)
+    # 与 local_name 同一顺序: 先精确语言码, 再基础语言码
+    key = next((k for k in (payload.lang, payload.lang.split("-")[0]) if names.get(k)), None)
+    if key:
+        ing.name_i18n = {**names, key: payload.name}
+    if shown == ing.name:
+        ing.name = payload.name
+        ing.name_normalized = normalize_name(payload.name)
+    await db.commit()
+    return await _visible_ingredient(db, user, ingredient_id)
+
+
 @router.put("/{ingredient_id}/nutrition", response_model=IngredientRead)
 async def update_ingredient_nutrition(
     ingredient_id: int,
@@ -209,12 +245,7 @@ async def update_ingredient_nutrition(
     换算到食材原来的营养基准存(多数是每 100 g); 来源变成「用户手填」(None)。
     nutrition_ref_fdc_id 留着: 再扫到同一个品牌商品还靠它认出来。
     菜谱的营养是缓存列(D6), 同一事务里把用到它的都重算, 再清每日汇总缓存。"""
-    ing = await _visible_ingredient(db, user, ingredient_id)
-    if ing.created_by_user_id != user.id:
-        raise AppError(
-            403, "ingredient.not_editable", f"'{ing.name}' is built in and cannot be edited",
-            name=ing.name, name_i18n=ing.name_i18n or {},
-        )
+    ing = await _own_ingredient(db, user, ingredient_id)
     basis = ing.nutrition_basis_amount or Decimal("100")
     per_basis = {
         k: None if (v := getattr(payload, k)) is None else v * basis / payload.amount

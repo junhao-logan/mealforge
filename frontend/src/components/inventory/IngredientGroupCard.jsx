@@ -122,7 +122,7 @@ function NutritionRow({ nutrition, view, onEdit }) {
     // 自己的食材: 整块是按钮; 内置食材不能改, 只展示
     const Box = nutrition.editable ? 'button' : 'div'
     const boxProps = nutrition.editable
-        ? { type: 'button', onClick: onEdit, title: t('inventory.editNutrition') }
+        ? { type: 'button', onClick: onEdit, title: t('inventory.editIngredient') }
         : {}
     return (
         <Box
