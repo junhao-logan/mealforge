@@ -1353,3 +1353,10 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 后端：`POST /inventory/batch-delete`，按批次 id 一次删完，有一个不存在或不是自己的就一批都不删
 - 前端：库存页展开的卡片底部加「全部删除」，确认框写明批数、总量和已预留的量
 - 测试 +12：468 → 480
+
+## 2026-12-31 — 小票按店认牌子，核对页搜商品（I32）
+
+- 后端：`STORE_BRANDS`、`usda.is_vague`、`usda.search_products`、`GET /receipts/products`；小票草稿行加 `brand`、`vague`
+- 前端：核对页「搜索」分「我的食材」和「商品」，选中商品带上营养和包装大小；只写大类的行提示去搜
+- 诊断脚本 `check_branded` 加店牌调料样例
+- 测试 480 → 486

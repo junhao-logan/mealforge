@@ -204,6 +204,15 @@
     "packSizeG": "1 {{unit}}多少克",
     "errPack": "请填每个包装多大",
     "search": "搜索",
+    "vague": "小票只写了「{{name}}」，点搜索选是哪一种",
+    "searchBrandPh": "搜 {{brand}} 的商品，如大蒜粉",
+    "myFoods": "我的食材",
+    "products": "商品",
+    "searchingProducts": "正在搜商品…",
+    "noProducts": "没搜到商品，换个词试试",
+    "productsFailed": "商品搜索失败，请稍后再试",
+    "genericFood": "通用",
+    "kcal100": "{{kcal}} 千卡/100 克",
     "estimated": "估算"
   },
   "ingredient": {

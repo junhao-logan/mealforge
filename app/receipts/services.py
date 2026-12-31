@@ -27,7 +27,7 @@ from app.ai import client as ai_client
 from app.ai import usda
 from app.ai.models import AiGenerationLog
 from app.ai.prompts import build_ingredient_palette
-from app.ai.receipt_tool import build_receipt_message
+from app.ai.receipt_tool import STORE_BRANDS, build_receipt_message
 from app.ai.services import (
     _dedupe_or_create_ingredient,
     _import_usda_portions,
@@ -36,8 +36,10 @@ from app.ai.services import (
     new_ingredient_names,
     usda_query,
 )
+from app.core.cache import cache_get, cache_set
 from app.core.config import get_settings
 from app.core.errors import AppError
+from app.core.redis import redis_client
 from app.ingredients.access import (
     name_contains,
     name_match_rank,
@@ -63,6 +65,10 @@ from app.receipts.schemas import (
 AI_LOG_KIND = "receipt"
 FALLBACK_LOG_KIND = "receipt_fallback"     # 系统自己决定的重读, 不算用户的次数
 SIZES_LOG_KIND = "receipt_sizes"           # 按价格反推规格的那次调用, 也不算
+TRANSLATE_LOG_KIND = "product_search"      # 中文搜商品时翻成英文
+TRANSLATE_DAILY_LIMIT = 100                # 每人 24 小时; 超了就只搜英文
+TRANSLATE_TIMEOUT_SECONDS = 6
+ENGLISH_CACHE_PREFIX = "food:english:v1:"
 SIZES_TIMEOUT_SECONDS = 6                  # 平时约 2 秒; 偶尔一次卡很久, 换一次请求通常就好
 SIZES_ATTEMPTS = 2
 PRICE_KEEP = Decimal("0.25")               # 原来估的规格, 常识价格差这么多以内就不换
@@ -129,7 +135,25 @@ def _names(v) -> dict[str, str]:
         name = _text(v.get(lang), 200)
         if name:
             out[lang] = name
+    en = out.get("en")
+    if en and "罐头" in out.get("zh", "") and not re.search(r"\bcan(?:ned|s)?\b", en, re.I):
+        out["en"] = f"canned {en}"          # 实测: 西红柿罐头的英文只写了 tomatoes, 配成鲜番茄
     return out
+
+
+# Target 小票的商品行以 9 位编号开头(「261021286 GG SPICE」): 店名没读出来时靠它认店
+_TARGET_LINE_RE = re.compile(r"^\d{9}\s")
+
+
+def _store_brand(store: str | None, raw_text: str | None) -> str | None:
+    """店牌缩写 → 牌子: Target 的 GG = Good & Gather(I32)。别的店里的 GG 不认。"""
+    text = raw_text or ""
+    name = re.sub(r"[^0-9a-z]", "", (store or "").lower())
+    if not name and _TARGET_LINE_RE.match(text):
+        name = "target"
+    brands = next((b for key, b in STORE_BRANDS.items() if key in name), {}) if name else {}
+    word = re.sub(r"^\d{5,}\s+", "", text).split(" ", 1)[0].upper()
+    return brands.get(word)
 
 
 def _per100g(v) -> Per100g | None:
@@ -399,6 +423,9 @@ async def _match_food_line(
             candidates.append(ing)
     if confidence == "none":
         confidence = found_conf
+    vague = usda.is_vague(names.get("en"))
+    if vague:
+        confidence = "low"                  # 库里同名的「调味料」也可能是另一瓶, 让用户选
     if names.get("zh") and _PACKAGED_RE.search(_text(raw.get("raw_text"), 200) or ""):
         # 原文写了 Package: 中文名标出来(「豆芽（包装）」, Logan)。搜完再加, 不影响匹配
         names["zh"] = f"{names['zh']}（包装）"
@@ -448,7 +475,9 @@ async def _match_food_line(
     source = None
     if candidates:
         source = "ai" if candidates[0].id == ai_id else "search"
-    out: dict = {"names": names, "confidence": confidence, "candidates": candidates}
+    out: dict = {
+        "names": names, "confidence": confidence, "candidates": candidates, "vague": vague,
+    }
     amount_estimated = bool(amount) and not weighed and (
         not printed if from_package else raw.get("amount_is_estimate") is True)
     if candidates:
@@ -468,7 +497,8 @@ async def _match_food_line(
         display = display or _text(raw.get("raw_text"), 200)
         if display:
             out["new_ingredient"] = NewIngredientDraft(
-                name=display, names=names, per100g=_per100g(raw.get("per100g")),
+                name=display, names=names,
+                per100g=None if vague else _per100g(raw.get("per100g")),
             )
         if not candidates:
             gram_ok = unit in GRAM_UNITS
@@ -700,7 +730,111 @@ async def _prefetch_branded(raw_lines: list[dict]) -> dict[int, usda.BrandedMatc
     if not todo:
         return {}
     found = await asyncio.gather(*(usda.branded_lookup(b, p) for b, p in todo.values()))
-    return {i: m for i, m in zip(todo, found, strict=True) if m is not None}
+    # 包装上四舍五入成 0 的调料不用, 改查通用库
+    return {i: m for i, m in zip(todo, found, strict=True)
+            if m is not None and not m.label_rounded}
+
+
+async def _english(db: AsyncSession, user, q: str) -> str | None:
+    """搜索词翻成英文(USDA 只有英文), 结果缓存 30 天。翻不了 → None。"""
+    q = " ".join(q.split())
+    if q.isascii():
+        return q
+    key = ENGLISH_CACHE_PREFIX + q.lower()
+    if cached := await cache_get(redis_client, key):
+        return cached
+    used = (await db.execute(
+        select(func.count()).select_from(AiGenerationLog).where(
+            AiGenerationLog.user_id == user.id,
+            AiGenerationLog.kind == TRANSLATE_LOG_KIND,
+            AiGenerationLog.created_at > func.now() - timedelta(hours=24),
+        )
+    )).scalar_one()
+    if used >= TRANSLATE_DAILY_LIMIT:
+        return None
+    log = AiGenerationLog(
+        user_id=user.id, kind=TRANSLATE_LOG_KIND, model=get_settings().gemini_model,
+        prompt=q, status="failed",
+    )
+    english = None
+    try:
+        result = await asyncio.wait_for(
+            ai_client.generate_food_english_raw(q), TRANSLATE_TIMEOUT_SECONDS)
+        english = _text(result.tool_input.get("english"), 100)
+        log.input_tokens, log.output_tokens = result.input_tokens, result.output_tokens
+        log.raw_response = english
+        log.status = "success" if english else "failed"
+    except TimeoutError:
+        log.error_message = "timeout"
+    except ai_client.AiError as e:
+        log.error_message = str(e)
+    db.add(log)
+    await db.commit()
+    if english:
+        await cache_set(redis_client, key, english, ttl=usda.CACHE_TTL)
+    return english
+
+
+# 查通用库时可以省的修饰词: 「Organic Ground Cumin」→ cumin
+_LOOSE_WORDS = re.compile(r"\b(?:organic|gourmet|ground|pure|natural|classic)\b", re.IGNORECASE)
+
+
+async def _generic_nutrition(*names: str) -> tuple[str, usda.UsdaMatch] | None:
+    """依次按这些名字查通用库, 返回 (查到的那个名字, 记录)。"""
+    for name in names:
+        for query in dict.fromkeys((name, " ".join(_LOOSE_WORDS.sub(" ", name).split()))):
+            if query and (match := await usda.lookup_strict(query)):
+                return query, match
+    return None
+
+
+async def _product_draft(m: usda.BrandedMatch, zh: str | None) -> NewIngredientDraft:
+    """一条商品 → 新食物草稿。包装上四舍五入成 0 千卡的调料改用通用库的营养(按商品自己的
+    名字查, 查不到就留空), 这时不带 fdc_id, 来源是通用库那条。"""
+    name = m.display_name()[:200]
+    draft = NewIngredientDraft(
+        name=name, names={"en": name, **({"zh": f"{m.brand} {zh}"[:200]} if zh else {})},
+        per100g=_per100g(m.per100g()), fdc_id=m.fdc_id, brand=m.brand[:100] or None,
+        package_grams=Decimal(str(m.package_grams)) if m.package_grams else None,
+        package_unit=PACKAGE_UNIT if m.package_grams else None,
+    )
+    if m.label_rounded:
+        plain = name[len(m.brand):].strip() if name.lower().startswith(m.brand.lower()) else name
+        found = await _generic_nutrition(plain.replace(",", " "))
+        draft.fdc_id = None
+        draft.per100g = _per100g(found[1].per100g()) if found else None
+        draft.usda_name = found[0][:200] if found else None
+        draft.usda_description = found[1].description[:300] if found else None
+    return draft
+
+
+async def search_products(
+    db: AsyncSession, user, q: str, brand: str,
+) -> list[NewIngredientDraft]:
+    """核对页搜商品(I32): 小票上的牌子优先, 那个牌子没有再搜所有牌子(用户可能自己写了牌子);
+    最后附一条通用食材, 没收录的店牌调料也能有准确营养。"""
+    english = await _english(db, user, q)
+    if not english:
+        return []
+    products = await usda.search_products(brand, english) if brand.strip() else []
+    if not products:
+        products = await usda.search_products("", english)
+    zh = None if q.isascii() else " ".join(q.split())
+    wanted = usda.name_words(english)
+    items = list(await asyncio.gather(*(
+        # 中文名只给和搜索词说的是同一种东西的(「大蒜粉」不能标到「garlic salt」上)
+        _product_draft(m, zh if usda.name_words(m.display_name()) == wanted
+                       | usda.name_words(m.brand) else None)
+        for m in products
+    )))
+    found = await _generic_nutrition(english)
+    if found:
+        items.append(NewIngredientDraft(
+            name=zh or english, names={"en": english, **({"zh": zh} if zh else {})},
+            per100g=_per100g(found[1].per100g()), usda_name=found[0][:200],
+            usda_description=found[1].description[:300],
+        ))
+    return items
 
 
 async def _attach_usda(lines: list[DraftLine]) -> None:
@@ -709,7 +843,7 @@ async def _attach_usda(lines: list[DraftLine]) -> None:
     todo: list[tuple[NewIngredientDraft, str]] = []
     for ln in lines:
         ni = ln.new_ingredient
-        if ni is None or ni.fdc_id is not None:
+        if ni is None or ni.fdc_id is not None or ln.vague:
             continue
         query = usda_query(ni.name, new_ingredient_names(ni.name, ni.names, None))
         if query:
@@ -729,6 +863,11 @@ async def _build_draft(
     raw_lines = _raw_lines(ti)
     if ti.get("is_receipt") is False or not raw_lines:
         return None
+    for raw in raw_lines:
+        store, text = _text(ti.get("store_name"), 120), _text(raw.get("raw_text"), 200)
+        store_brand = _store_brand(store, text)
+        if raw.get("kind") == "food" and store_brand:
+            raw["brand"] = store_brand
     purchased_at = _date(ti.get("purchased_at"), today)
     expiry_base = purchased_at or today
     branded, _ = await asyncio.gather(
@@ -752,6 +891,7 @@ async def _build_draft(
             line.update(await _match_food_line(
                 db, user, raw, palette_ids, language, branded.get(i),
             ))
+            line["brand"] = _text(raw.get("brand"), 100)
             location = raw.get("location")
             line["location"] = location if location in LOCATIONS else None
             days = raw.get("shelf_life_days")

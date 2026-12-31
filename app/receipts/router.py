@@ -15,7 +15,7 @@ from app.core.dates import get_today
 from app.core.errors import AppError
 from app.receipts import services
 from app.receipts.models import Receipt
-from app.receipts.schemas import ReceiptCreate, ReceiptDraft, ReceiptRead
+from app.receipts.schemas import ProductSearch, ReceiptCreate, ReceiptDraft, ReceiptRead
 from app.users.models import User
 
 router = APIRouter(prefix="/receipts", tags=["receipts"])
@@ -100,6 +100,17 @@ async def list_receipts(
         .limit(limit)
     )
     return list(rows.scalars().all())
+
+
+@router.get("/products", response_model=ProductSearch)
+async def search_products(
+    q: str = Query(min_length=1, max_length=100),
+    brand: str = Query("", max_length=100),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ProductSearch:
+    """核对页搜包装商品(USDA 品牌库 + 通用库), 选中即带营养和包装大小(I32)。"""
+    return ProductSearch(items=await services.search_products(db, user, q, brand))
 
 
 async def _own_receipt(db: AsyncSession, user: User, receipt_id: int) -> Receipt:

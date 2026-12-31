@@ -62,6 +62,11 @@ class NewIngredientDraft(BaseModel):
         return self
 
 
+class ProductSearch(BaseModel):
+    """搜商品的结果(I32): 每一项都能直接当「建成新食物」的草稿用。"""
+    items: list[NewIngredientDraft]
+
+
 class LinePrediction(BaseModel):
     """识别时系统猜的答案(I25): 草稿里给出, 确认时前端原样带回, 存进 receipt_lines.prediction。
     只用来算准确率, 不影响入库。source: ai = 模型从清单里挑的; search = 按名字搜到的;
@@ -88,6 +93,8 @@ class DraftLine(BaseModel):
     names: dict[str, str] = Field(default_factory=dict)
     confidence: Confidence = "none"
     ingredient_id: int | None = None          # 预选的食材(= candidates[0])
+    brand: str | None = None  # 认出来的牌子, 核对页搜商品时带上(I32)
+    vague: bool = False       # 小票只写了大类(「SPICE」): 默认不入库, 请用户选是哪一种(I32)
     candidates: list[IngredientRead] = Field(default_factory=list)   # 最多 3 个, 最像的在前
     amount: Decimal | None = None             # 预填的入库量(按 unit); None = 要用户填
     unit: str | None = None

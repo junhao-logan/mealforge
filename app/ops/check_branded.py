@@ -51,19 +51,17 @@ CATALOG = [
 
 
 async def catalog(brand: str, words: str) -> None:
-    query = usda.branded_query(brand, words)
+    query = usda.strict_query(brand, words)
     try:
         payload = await usda._search_branded(query)
     except Exception as e:  # noqa: BLE001
         print(f"  {query!r} FAILED {type(e).__name__}")
         return
-    print(f"  {query!r}: totalHits={payload.get('totalHits')}")
-    for f in (payload.get("foods") or [])[:12]:
-        kcal = usda._nutrients(f).get(1008)
-        print(f"      {f.get('fdcId')} {f.get('description')!r} brand={f.get('brandName')!r} "
-              f"owner={f.get('brandOwner')!r} package={f.get('packageWeight')!r} "
-              f"serving={f.get('servingSize')}{f.get('servingSizeUnit')} kcal={kcal} "
-              f"category={f.get('foodCategory')!r} date={f.get('publishedDate')}")
+    found = usda.parse_products(payload, brand, words)
+    print(f"  {query!r}: totalHits={payload.get('totalHits')} shown={len(found)}")
+    for m in found:
+        print(f"      {m.fdc_id} {m.display_name()!r} package={m.package_grams} "
+              f"kcal={m.calories} rounded={m.label_rounded}")
 
 
 # 固定样例: 常见超市品牌商品, 只用公开的牌子名和品名

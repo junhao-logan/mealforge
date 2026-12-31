@@ -41,3 +41,15 @@ export function useIngredientSearch(params, { enabled = true } = {}) {
         loading: q.isFetching && (q.isPlaceholderData || !q.data),
     }
 }
+
+// 小票核对页搜包装商品(I32)。搜一次 1-3 秒, 结果留着: 关掉面板再打开不重搜
+export function useProductSearch(q, brand) {
+    const { call } = useApi()
+    const query = useQuery({
+        queryKey: ['/receipts/products', q, brand],
+        queryFn: () => call(api.get, '/receipts/products', { params: { q, brand } }),
+        enabled: q.length > 1,
+        staleTime: 10 * 60 * 1000,
+    })
+    return { products: query.data?.items || [], loading: query.isFetching, failed: query.isError }
+}

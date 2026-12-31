@@ -56,6 +56,16 @@ RECEIPT_ABBREVIATIONS: dict[str, str] = {
     "Basket Verify": "store control line, usually $0.00 (non_food, still list it)",
 }
 
+# 店牌缩写只在自己店里有意义(I32): Target 小票上的 GG = Good & Gather。
+# 模型读完后由代码按店名套用, 不靠模型记。键 = 店名里的词(只留字母数字小写)
+STORE_BRANDS: dict[str, dict[str, str]] = {
+    "target": {"GG": "Good & Gather", "G&G": "Good & Gather", "MP": "Market Pantry"},
+    "walmart": {"GV": "Great Value"},
+    "costco": {"KS": "Kirkland Signature"},
+    "traderjoe": {"TJ": "Trader Joe's"},
+    "wholefoods": {"365": "365"},
+}
+
 RECEIPT_SYSTEM_PROMPT = (
     "你是一个购物小票识别助手。用户会给你一张超市 / 杂货店小票的照片、截图或 PDF。\n"
     "严格约束:\n"
@@ -80,6 +90,8 @@ RECEIPT_SYSTEM_PROMPT = (
     "Mung Bean Package 是鲜豆芽(mung bean sprouts / 豆芽), 不是干绿豆; 鲜货放冰箱, 保质期按鲜货估。"
     "zh 用中文超市里的常用叫法: heavy whipping cream → 淡奶油, tofu medium firm → 中硬豆腐, "
     "breaded shrimp → 裹粉虾, Budweiser Cans → beer / 啤酒(cans 是容器, 不进名字)。"
+    "zh 和 en 要说同一种东西: 罐头写 canned tomatoes / 西红柿罐头。"
+    "小票只写了大类、看不出是哪一种的(GG SPICE), en 就写 spice, 不要猜具体品种。"
     "口味名没有通用中文就保留英文, 不要编(Shin Toomba → 辛拉面 Toomba味)。"
     "每个食物行都要填 package_size: 包装商品一包 / 一盒 / 一瓶的净重或容量, 小票上印了就照抄, "
     "没印就按这个商品最常见的规格估(如 Fairlife 2% Milk → \"52 fl oz\", "
@@ -102,6 +114,8 @@ RECEIPT_SYSTEM_PROMPT = (
     "7. purchased_at: 两位数年份(12/24/26)按【今天】所在的年代理解(= 2026), "
     "购买日期不会晚于今天; 小票上没印日期就不填, 不要用今天代替。"
     "小票上印了商品件数(如 Total # Items Sold 7)时写进 items_sold。\n"
+    "store_name: 抬头的店名; 没有印字、只有标志时按标志认(红色靶心 = Target, "
+    "黄色火花 = Walmart), 认不出写空字符串 \"\"。\n"
     "8. 图片不是购物小票、或者完全看不清时, is_receipt 写 false, lines 给空数组。\n"
     "9. 必须调用 save_receipt 工具返回结果, 不要用自然语言回复。"
 )
@@ -176,7 +190,9 @@ SAVE_RECEIPT_TOOL = {
         "type": "object",
         "properties": {
             "is_receipt": {"type": "boolean", "description": "是不是一张能看清的购物小票"},
-            "store_name": {"type": "string"},
+            "store_name": {
+                "type": "string", "description": "店名(印的字或标志); 认不出写空字符串",
+            },
             "purchased_at": {"type": "string", "description": "购买日期 YYYY-MM-DD; 看不出就不填"},
             "currency": {"type": "string", "description": "ISO 4217 货币代码, 如 USD / CNY"},
             "subtotal": _NUM,
@@ -187,7 +203,7 @@ SAVE_RECEIPT_TOOL = {
             },
             "lines": {"type": "array", "items": RECEIPT_LINE_SCHEMA},
         },
-        "required": ["is_receipt", "lines"],
+        "required": ["is_receipt", "store_name", "lines"],
     },
 }
 
@@ -246,5 +262,20 @@ PACKAGE_OPTIONS_TOOL = {
             "required": ["index", "options"],
         }}},
         "required": ["items"],
+    },
+}
+
+
+# ── 中文搜商品(I32): USDA 只有英文 ──
+FOOD_ENGLISH_PROMPT = (
+    "Translate a grocery search query into the plain English product name printed on US packages, "
+    "e.g. 大蒜粉 → garlic powder, 孜然粉 → ground cumin, 老干妈 → lao gan ma chili crisp. "
+    "Keep brand names. No extra words. Answer by calling save_english."
+)
+FOOD_ENGLISH_TOOL = {
+    "name": "save_english",
+    "description": "Save the English search words",
+    "input_schema": {
+        "type": "object", "properties": {"english": {"type": "string"}}, "required": ["english"],
     },
 }

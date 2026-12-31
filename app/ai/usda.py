@@ -10,6 +10,7 @@ AI 新建食材时, 用它的英文名搜 FoodData Central(只搜 Foundation + S
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
 from collections.abc import Iterable
@@ -38,9 +39,10 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v4:"
+STRICT_CACHE_PREFIX = "usda:strict:v5:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-BRANDED_CACHE_PREFIX = "usda:branded:v6:"   # 挑选规则一改就换版本(旧结果作废)
+PRODUCTS_CACHE_PREFIX = "usda:products:v1:"
+BRANDED_CACHE_PREFIX = "usda:branded:v7:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
 
 
@@ -136,6 +138,8 @@ class BrandedMatch:
     carbs: float | None
     fat: float | None
     package_grams: float | None = None
+    # 调料的包装按半克一份标营养, 四舍五入成 0 千卡 —— 不能当成每 100 g 是 0(I32)
+    label_rounded: bool = False
 
     def per100g(self) -> dict:
         return {"calories": self.calories, "protein": self.protein,
@@ -147,7 +151,8 @@ class BrandedMatch:
         同一段写两遍(「NACHO CHEESE, NACHO CHEESE」): 都清掉,
         全大写的改成句首大写。"""
         parts: list[str] = []
-        for part in self.description.split(","):
+        # 新记录写成「Salted Butter - 1lb - Good &#38; Gather &#8482;」
+        for part in re.split(r",| - ", _clean(self.description)):
             part = _strip_brand(part.strip(), _squash(self.brand))
             if not part or _SIZE_RE.fullmatch(part) or part.lower() in (p.lower() for p in parts):
                 continue
@@ -156,6 +161,11 @@ class BrandedMatch:
         if desc.isupper():
             desc = desc.capitalize()
         return f"{self.brand} {desc}".strip()
+
+
+def _clean(text: str | None) -> str:
+    """USDA 描述里的 HTML 实体(&#38; = &)还原, 去掉 ™ ®。"""
+    return " ".join(re.sub(r"[™®]", " ", html.unescape(text or "")).split())
 
 
 def _strip_brand(part: str, brand_key: str) -> str:
@@ -171,7 +181,9 @@ def _strip_brand(part: str, brand_key: str) -> str:
     return part
 
 
-_SIZE_RE = re.compile(r"\d+(?:\.\d+)?\s*(?:oz|onz|ounces?|lbs?|g|kg|ct|count)\.?", re.IGNORECASE)
+_SIZE_RE = re.compile(
+    r"\d+(?:\.\d+)?\s*(?:fl\s*oz|oz|onz|ounces?|lbs?|g|kg|gal|ct|count)\.?",
+    re.IGNORECASE)
 _WEIGHT_RE = re.compile(r"(\d+(?:\.\d+)?)\s*(kg|g|lbs?|onz|oz)\b", re.IGNORECASE)
 _TO_GRAMS = {"kg": 1000.0, "g": 1.0, "lb": 453.592, "lbs": 453.592, "oz": 28.3495, "onz": 28.3495}
 
@@ -207,6 +219,25 @@ def _tokens(s: str) -> set[str]:
     singular = (_singular(w) for w in words if len(w) > 1)
     same = {"sprouted": "sprout"}        # 豆芽: 小票 sprouts, USDA「Mung beans, …, sprouted, raw」
     return {"ramen" if w in _RAMEN_WORDS else same.get(w, w) for w in singular}
+
+
+# 只说大类、说不清是哪一种的词: 「GG SPICE」查通用库会随便配到一条(实测配成白胡椒)。
+# 名字全由这些词组成 → 不查, 让用户自己选(I32, Logan「要准确」)。_tokens 之后的单数形式
+VAGUE_WORDS = frozenset({
+    "spice", "seasoning", "herb", "sauce", "snack", "soup", "candy", "cereal", "beverage",
+    "drink", "vegetable", "fruit", "meat", "fish", "seafood", "dressing", "condiment", "grocery",
+    "food", "item", "mix", "blend", "product", "produce", "assorted",
+})
+
+
+def name_words(name: str) -> set[str]:
+    """名字里说明是什么食物的词(去掉包装 / 大小)。"""
+    return _tokens(name) - FORMAT_WORDS
+
+
+def is_vague(name: str | None) -> bool:
+    words = name_words(name or "")
+    return bool(words) and words <= VAGUE_WORDS
 
 
 def package_grams(text: str | None) -> float | None:
@@ -258,8 +289,10 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
     if not want:
         return None
     product_words = _tokens(product or "") - FORMAT_WORDS
-    if not product_words:
-        return None                         # 只知道牌子, 挑哪条都是猜
+    canned = "canned" in product_words      # 罐头番茄的包装上常只写「DICED TOMATOES」
+    product_words -= {"canned"}
+    if not product_words or is_vague(product):
+        return None                         # 只知道牌子(或大类), 挑哪条都是猜
     ignore = _tokens(brand)
     best, best_score = None, None
     for food in payload.get("foods") or []:
@@ -278,6 +311,8 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
             continue
         extra = words - product_words - ignore
         other = extra & OTHER_FOOD_WORDS
+        if canned:
+            other -= {"canned"}
         if "ramen" in product_words:
             other -= {"soup"}               # 方便面包装上就叫「NOODLE SOUP」
         if other:
@@ -285,17 +320,30 @@ def parse_branded(payload: dict, brand: str, product: str | None) -> BrandedMatc
         score = -len(extra)
         if best_score is None or score > best_score:
             best_score = score
-            best = BrandedMatch(
-                fdc_id=str(food["fdcId"]),
-                description=description,
-                brand=str(food.get("brandName") or brand).strip().title(),
-                calories=calories,
-                protein=values.get(NUTRIENT_PROTEIN),
-                carbs=values.get(NUTRIENT_CARB),
-                fat=values.get(NUTRIENT_FAT),
-                package_grams=package_grams(food.get("packageWeight")),
-            )
+            best = _branded_match(food, calories, brand)
     return best
+
+
+def _branded_match(food: dict, calories: float, brand: str = "") -> BrandedMatch:
+    values = _nutrients(food)
+    description = str(food.get("description") or "")
+    serving = food.get("servingSize")
+    tiny = isinstance(serving, (int, float)) and serving <= 5
+    spice = "spice" in _tokens(str(food.get("foodCategory") or ""))
+    # 没有 packageWeight 的新记录把净重写在描述里(「Mozzarella Cheese - 16oz - Good & Gather」)
+    sizes = [p.strip() for p in _clean(description).split(" - ")[1:]]
+    in_name = next((g for p in sizes if (g := package_grams(p))), None)
+    return BrandedMatch(
+        fdc_id=str(food["fdcId"]),
+        description=description,
+        brand=_clean(food.get("brandName") or brand or food.get("brandOwner")).title(),
+        calories=calories,
+        protein=values.get(NUTRIENT_PROTEIN),
+        carbs=values.get(NUTRIENT_CARB),
+        fat=values.get(NUTRIENT_FAT),
+        package_grams=package_grams(food.get("packageWeight")) or in_name,
+        label_rounded=calories == 0 and tiny and spice,
+    )
 
 
 def branded_query(brand: str, product: str | None) -> str:
@@ -333,11 +381,75 @@ async def branded_lookup(brand: str | None, product: str | None) -> BrandedMatch
 
     try:
         match = parse_branded(await _search_branded(query), brand, product)
+        if match is None and not is_vague(product):
+            # 牌子的词太常见时(Good & Gather 有 2600 多条, 实测)商品名排不上来: 要求每个词都有
+            strict = strict_query(brand, product or "")
+            if strict != query:
+                match = parse_branded(await _search_branded(strict), brand, product)
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
         logger.warning("USDA branded lookup failed for %r: %s", query, e)
         return None
     await cache_set(redis_client, key, asdict(match) if match else {}, ttl=CACHE_TTL)
     return match
+
+
+# ── 用户自己搜商品(I32)──
+
+MAX_PRODUCTS = 12
+
+
+def strict_query(brand: str, product: str) -> str:
+    """每个词都必须有(+), 只说包装 / 大小的词不要求。"""
+    words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", normalize_name(product))
+    need = [w for w in words if w not in FORMAT_WORDS and len(w) > 1]
+    return " ".join([branded_query(brand, "").strip(), *(f"+{w}" for w in need)]).strip()
+
+
+def parse_products(payload: dict, brand: str, product: str) -> list[BrandedMatch]:
+    """搜索结果 → 给用户挑的列表: 牌子要对上(给了的话), 输入的每个词都要在
+    描述 / 牌子 / 分类里; 多余词少的在前。同名同牌子的只留最新的一条。"""
+    want_brand, words = _squash(brand), _tokens(product) - FORMAT_WORDS
+    if not words:
+        return []
+    found: dict[tuple, tuple[tuple, BrandedMatch]] = {}
+    for food in payload.get("foods") or []:
+        if food.get("fdcId") is None:
+            continue
+        owner = _clean(" ".join(str(food.get(k) or "") for k in ("brandName", "brandOwner")))
+        description = _clean(food.get("description"))
+        if want_brand and want_brand not in _squash(owner) + " " + _squash(description):
+            continue
+        name_words = _tokens(_SIZE_RE.sub(" ", description))
+        if not words <= name_words | _tokens(owner) | _tokens(str(food.get("foodCategory") or "")):
+            continue
+        values = _nutrients(food)
+        calories = next((values[i] for i in ENERGY_PRIORITY if i in values), None)
+        if calories is None:
+            continue
+        m = _branded_match(food, calories, brand)
+        rank = (len(name_words - words - _tokens(owner)), -int(food["fdcId"]))
+        key = (m.display_name().lower(), m.package_grams and round(m.package_grams))
+        if key not in found or rank < found[key][0]:
+            found[key] = (rank, m)
+    return [m for _, m in sorted(found.values(), key=lambda x: x[0])][:MAX_PRODUCTS]
+
+
+async def search_products(brand: str, product: str) -> list[BrandedMatch]:
+    """在 USDA 品牌库搜商品给用户挑。没配 key / 出错 → [](出错不缓存)。"""
+    if not get_settings().usda_api_key or not _tokens(product) - FORMAT_WORDS:
+        return []
+    query = strict_query(brand, product)
+    key = PRODUCTS_CACHE_PREFIX + query
+    cached = await cache_get(redis_client, key)
+    if cached is not None:
+        return [BrandedMatch(**m) for m in cached]
+    try:
+        found = parse_products(await _search_branded(query), brand, product)
+    except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
+        logger.warning("USDA product search failed for %r: %s", query, e)
+        return []
+    await cache_set(redis_client, key, [asdict(m) for m in found], ttl=CACHE_TTL)
+    return found
 
 
 # ── 通用食材, 要准确(小票, I28 修订 9)──
@@ -352,7 +464,7 @@ _CATEGORY_WORDS = frozenset({
 })
 # 食材做成的另一种东西(「Spices, onion powder」「Potato flour」)
 _DERIVED_WORDS = OTHER_FOOD_WORDS | {
-    "powder", "juice", "flour", "oil", "ring", "bread",
+    "powder", "juice", "flour", "oil", "ring", "bread", "puree", "paste",
     # 线上实测: 「2% milk」配成淡炼乳(107 千卡), 「beer」配成低度啤酒
     "evaporated", "condensed", "light", "lite", "imitation", "substitute",
 }
@@ -363,12 +475,16 @@ _PREPARED_WORDS = frozenset({
 })
 
 
+# 小番茄这类特殊品种: 名字没说就不优先(实测「tomatoes」配成 Tomatoes, grape, raw)
+_VARIETY_WORDS = frozenset({"grape", "cherry"})
+
+
 def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
     """在通用库(Foundation + SR Legacy)结果里挑一条: 名字的每个词都要在描述里, 描述开头得是
     这种食物, 不能是加工品; 然后优先没做熟的、写明 raw 的、最常见的白色款(「mushrooms」→
     「Mushrooms, white, raw」)、多余词最少的。都不合适 → None。"""
     want = _tokens(name) - FORMAT_WORDS
-    if not want:
+    if not want or is_vague(name):
         return None
     best, best_score = None, None
     for food in payload.get("foods") or []:
@@ -385,7 +501,8 @@ def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
         match = parse_first_food({"foods": [food]})
         if match is None:
             continue
-        score = (not extra & _PREPARED_WORDS, "raw" in words, "white" in words, -len(extra))
+        score = (not extra & _PREPARED_WORDS, "raw" in words, not extra & _VARIETY_WORDS,
+                 "white" in words, -len(extra))
         if best_score is None or score > best_score:
             best, best_score = match, score
     return best

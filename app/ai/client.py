@@ -16,6 +16,8 @@ from google.genai import types
 from app.ai.meal_plan_tool import SAVE_MEAL_PLAN_TOOL
 from app.ai.prompts import MEAL_PLAN_SYSTEM_PROMPT, SYSTEM_PROMPT
 from app.ai.receipt_tool import (
+    FOOD_ENGLISH_PROMPT,
+    FOOD_ENGLISH_TOOL,
     PACKAGE_OPTIONS_PROMPT,
     PACKAGE_OPTIONS_TOOL,
     RECEIPT_SYSTEM_PROMPT,
@@ -128,3 +130,8 @@ async def generate_receipt_raw(
 async def generate_package_options_raw(user_message: str) -> AiResult:
     """问一批商品各有哪几种包装、大概卖多少钱(I29 修订 2, 只发商品名和价格, 不发图)。"""
     return await _call_tool(PACKAGE_OPTIONS_PROMPT, user_message, PACKAGE_OPTIONS_TOOL)
+
+
+async def generate_food_english_raw(query: str) -> AiResult:
+    """中文等搜索词 → 美国包装上的英文商品名(I32, 搜 USDA 商品用)。"""
+    return await _call_tool(FOOD_ENGLISH_PROMPT, query, FOOD_ENGLISH_TOOL)
