@@ -39,9 +39,9 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v5:"
+STRICT_CACHE_PREFIX = "usda:strict:v6:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
-PRODUCTS_CACHE_PREFIX = "usda:products:v1:"
+PRODUCTS_CACHE_PREFIX = "usda:products:v2:"
 BRANDED_CACHE_PREFIX = "usda:branded:v7:"   # 挑选规则一改就换版本(旧结果作废)
 BRANDED_PAGE_SIZE = 50    # 「+牌子」把结果限定在这个牌子(实测 Alexia 共 70 条), 再按商品名挑
 
@@ -396,6 +396,8 @@ async def branded_lookup(brand: str | None, product: str | None) -> BrandedMatch
 # ── 用户自己搜商品(I32)──
 
 MAX_PRODUCTS = 12
+MAX_EXTRA_WORDS = 6       # 描述里多出太多词的是别的菜(「Smoked paprika seasoned chickpeas with …」)
+_SPICE_WORDS = frozenset({"spice", "seasoning", "herb"})
 
 
 def strict_query(brand: str, product: str) -> str:
@@ -406,8 +408,10 @@ def strict_query(brand: str, product: str) -> str:
 
 
 def parse_products(payload: dict, brand: str, product: str) -> list[BrandedMatch]:
-    """搜索结果 → 给用户挑的列表: 牌子要对上(给了的话), 输入的每个词都要在
-    描述 / 牌子 / 分类里; 多余词少的在前。同名同牌子的只留最新的一条。"""
+    """搜索结果 → 给用户挑的列表: 牌子要对上(给了的话), 输入的每个词都要在描述 / 牌子里;
+    多余词少的在前。同名同牌子的只留最新的一条。没给牌子时, 输入里得有一个词是牌子
+    (「mccormick paprika」): 只写「garlic powder」会列出一堆不相干的牌子(线上实测)。
+    只搜「spice」这类大类时按分类算, 不要南瓜香料味的燕麦。"""
     want_brand, words = _squash(brand), _tokens(product) - FORMAT_WORDS
     if not words:
         return []
@@ -420,14 +424,23 @@ def parse_products(payload: dict, brand: str, product: str) -> list[BrandedMatch
         if want_brand and want_brand not in _squash(owner) + " " + _squash(description):
             continue
         name_words = _tokens(_SIZE_RE.sub(" ", description))
-        if not words <= name_words | _tokens(owner) | _tokens(str(food.get("foodCategory") or "")):
+        owner_words = _tokens(owner)
+        if words <= _SPICE_WORDS:
+            if not _SPICE_WORDS & _tokens(str(food.get("foodCategory") or "")):
+                continue
+        elif not words <= name_words | owner_words:
+            continue
+        if not want_brand and not words & owner_words:
+            continue
+        extra = len(name_words - words - owner_words)
+        if extra > MAX_EXTRA_WORDS:
             continue
         values = _nutrients(food)
         calories = next((values[i] for i in ENERGY_PRIORITY if i in values), None)
         if calories is None:
             continue
         m = _branded_match(food, calories, brand)
-        rank = (len(name_words - words - _tokens(owner)), -int(food["fdcId"]))
+        rank = (extra, -int(food["fdcId"]))
         key = (m.display_name().lower(), m.package_grams and round(m.package_grams))
         if key not in found or rank < found[key][0]:
             found[key] = (rank, m)
@@ -475,8 +488,8 @@ _PREPARED_WORDS = frozenset({
 })
 
 
-# 小番茄这类特殊品种: 名字没说就不优先(实测「tomatoes」配成 Tomatoes, grape, raw)
-_VARIETY_WORDS = frozenset({"grape", "cherry"})
+# 小番茄、青番茄这类特殊品种: 名字没说就不优先(实测「tomatoes」配成 Tomatoes, grape / green, raw)
+_VARIETY_WORDS = frozenset({"grape", "cherry", "green", "orange", "yellow"})
 
 
 def parse_strict(payload: dict, name: str) -> UsdaMatch | None:

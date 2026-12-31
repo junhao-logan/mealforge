@@ -811,15 +811,22 @@ async def _product_draft(m: usda.BrandedMatch, zh: str | None) -> NewIngredientD
 async def search_products(
     db: AsyncSession, user, q: str, brand: str,
 ) -> list[NewIngredientDraft]:
-    """核对页搜商品(I32): 小票上的牌子优先, 那个牌子没有再搜所有牌子(用户可能自己写了牌子);
-    最后附一条通用食材, 没收录的店牌调料也能有准确营养。"""
+    """核对页搜商品(I32): 小票上的牌子优先; 那个牌子没有, 而用户自己写了别的牌子, 就搜那个。
+    店牌调料 USDA 大多没收录(线上实测 Good & Gather 只有辣椒粉等几种), 所以再给一条
+    「小票的牌子 + 输入的名字」, 营养用通用库里的同名食材; 没有同名商品时它排第一。"""
+    brand = " ".join(brand.split())
+    if brand:                               # 用户把牌子也写进搜索词: 别重复
+        q = re.sub(re.escape(brand), " ", q, flags=re.IGNORECASE)
+    q = " ".join(q.split())
+    if not q:
+        return []
     english = await _english(db, user, q)
     if not english:
         return []
-    products = await usda.search_products(brand, english) if brand.strip() else []
+    products = await usda.search_products(brand, english) if brand else []
     if not products:
         products = await usda.search_products("", english)
-    zh = None if q.isascii() else " ".join(q.split())
+    zh = None if q.isascii() else q
     wanted = usda.name_words(english)
     items = list(await asyncio.gather(*(
         # 中文名只给和搜索词说的是同一种东西的(「大蒜粉」不能标到「garlic salt」上)
@@ -829,9 +836,14 @@ async def search_products(
     )))
     found = await _generic_nutrition(english)
     if found:
-        items.append(NewIngredientDraft(
-            name=zh or english, names={"en": english, **({"zh": zh} if zh else {})},
-            per100g=_per100g(found[1].per100g()), usda_name=found[0][:200],
+        exact = [m for m in products if usda.name_words(m.display_name())
+                 <= wanted | usda.name_words(m.brand)]
+        en = f"{brand} {english}".strip()[:200]
+        items.insert(len(exact), NewIngredientDraft(
+            name=en,
+            names={"en": en, **({"zh": f"{brand} {zh}".strip()[:200]} if zh else {})},
+            brand=brand[:100] or None, per100g=_per100g(found[1].per100g()),
+            usda_name=found[0][:200],
             usda_description=found[1].description[:300],
         ))
     return items
