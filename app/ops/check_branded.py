@@ -86,6 +86,9 @@ GENERIC = [
     "tomatoes", "almonds", "shrimp", "spice", "canned tomatoes", "seasoning",
     "2% milk", "heavy whipping cream", "beer", "shin ramyun toomba", "jumbo breaded shrimp",
     "sweet potato waffle fries",
+    "garlic powder", "onion powder", "cumin", "ground cumin", "black pepper", "paprika",
+    "chili powder", "cinnamon", "oregano", "italian seasoning", "turmeric", "cayenne pepper",
+    "red pepper flakes", "bay leaves", "ginger", "salt", "five spice powder",
 ]
 
 

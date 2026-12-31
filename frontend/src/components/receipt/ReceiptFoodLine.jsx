@@ -365,7 +365,7 @@ function SearchPanel({ initial, english, brand, onPick, onPickProduct, onCreate 
                     <span className="block text-sm text-slate-800">{localName(p.name, p.names)}</span>
                     <span className="block text-xs text-slate-500">
                         {[
-                            !p.brand && t('receipt.genericFood'),
+                            p.usda_description && t('receipt.genericFood'),
                             p.package_grams && fmtAmount(p.package_grams, 'g'),
                             p.per100g?.calories != null
                                 ? t('receipt.kcal100', { kcal: Math.round(Number(p.per100g.calories)) })

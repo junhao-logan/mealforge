@@ -211,7 +211,7 @@
     "searchingProducts": "Searching products…",
     "noProducts": "No products found. Try other words.",
     "productsFailed": "Product search failed. Try again later.",
-    "genericFood": "Generic",
+    "genericFood": "Generic nutrition",
     "kcal100": "{{kcal}} kcal/100 g",
     "estimated": "Estimate"
   },
