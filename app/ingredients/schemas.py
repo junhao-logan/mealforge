@@ -56,6 +56,17 @@ class IngredientUnitCreate(IngredientUnitSize):
         return v
 
 
+class IngredientRename(BaseModel):
+    """给自己的食材改名(I34)。lang = 界面语言: 改的是这个语言下看到的那个名字。"""
+    name: str = Field(min_length=1, max_length=200)
+    lang: str = Field(max_length=10, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$")
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def _clean(cls, v):
+        return " ".join(v.split()) if isinstance(v, str) else v
+
+
 class IngredientNutritionUpdate(BaseModel):
     """改自己食材的营养(I30): 照包装填, 每 amount 个规范单位(克 / 毫升 / 块)含多少。
     热量必填; 其他没填 = 未知。"""
