@@ -40,6 +40,32 @@ async def probe(brand: str, product: str | None) -> None:
     print(f"    parse_branded -> {pick.fdc_id + ' ' + pick.display_name() if pick else None}")
 
 
+# 商品搜索(I32)的样例: 店牌调料收录了多少、排序好不好用。只列描述, 不挑
+CATALOG = [
+    ("Good & Gather", "spice"), ("Good & Gather", "seasoning"),
+    ("Good & Gather", "garlic powder"), ("Good & Gather", "ground cumin"),
+    ("Good & Gather", "black pepper"), ("Good & Gather", "paprika"),
+    ("Good & Gather", "diced tomatoes"), ("Great Value", "garlic powder"),
+    ("", "garlic powder"), ("", "mccormick paprika"),
+]
+
+
+async def catalog(brand: str, words: str) -> None:
+    query = usda.branded_query(brand, words)
+    try:
+        payload = await usda._search_branded(query)
+    except Exception as e:  # noqa: BLE001
+        print(f"  {query!r} FAILED {type(e).__name__}")
+        return
+    print(f"  {query!r}: totalHits={payload.get('totalHits')}")
+    for f in (payload.get("foods") or [])[:12]:
+        kcal = usda._nutrients(f).get(1008)
+        print(f"      {f.get('fdcId')} {f.get('description')!r} brand={f.get('brandName')!r} "
+              f"owner={f.get('brandOwner')!r} package={f.get('packageWeight')!r} "
+              f"serving={f.get('servingSize')}{f.get('servingSizeUnit')} kcal={kcal} "
+              f"category={f.get('foodCategory')!r} date={f.get('publishedDate')}")
+
+
 # 固定样例: 常见超市品牌商品, 只用公开的牌子名和品名
 SAMPLES = [
     ("Alexia", "sweet potato waffle fries"),
@@ -59,7 +85,7 @@ SAMPLES = [
 # 通用库(lookup_strict)的样例: 前面的该对上生的那条, 最后几个不该对上
 GENERIC = [
     "mushrooms", "mung beans", "mung bean sprouts", "napa cabbage", "red onions",
-    "tomatoes", "almonds", "shrimp",
+    "tomatoes", "almonds", "shrimp", "spice", "canned tomatoes", "seasoning",
     "2% milk", "heavy whipping cream", "beer", "shin ramyun toomba", "jumbo breaded shrimp",
     "sweet potato waffle fries",
 ]
@@ -76,6 +102,9 @@ async def main() -> None:
             print(f"  {name} FAILED {type(e).__name__}")
             continue
         print(f"  {name} -> {f'{m.fdc_id} {m.description} {m.calories}' if m else None}")
+    print("catalog:")
+    for brand, words in CATALOG:
+        await catalog(brand, words)
     print("samples:")
     for brand, product in SAMPLES:
         print(f"  {brand} / {product}")
