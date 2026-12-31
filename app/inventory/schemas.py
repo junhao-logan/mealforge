@@ -31,6 +31,11 @@ class InventoryItemUpdate(BaseModel):
     location: str | None = Field(default=None, pattern="^(fridge|freezer|pantry)$")
 
 
+class InventoryBatchDelete(BaseModel):
+    """一次删除多个批次(I31)。列出具体 id 而不是「某食材全部」: 只删用户在界面上看到的那几批。"""
+    item_ids: list[int] = Field(min_length=1, max_length=500)
+
+
 class InventoryItemRead(BaseModel):
     """返回给前端。含 DB 生成字段 + I4 临期状态(查询时算,非存储)。"""
     model_config = ConfigDict(from_attributes=True)
