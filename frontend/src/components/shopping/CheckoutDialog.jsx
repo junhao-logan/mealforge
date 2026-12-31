@@ -98,7 +98,7 @@ export function CheckoutDialog({ open, listId, checkoutItems, onClose, onDone, o
                                     <span className="text-xs text-slate-400">{t('inventory.expiryOptional')}</span>
                                     <input
                                         type="date"
-                                        className="rounded-md border border-slate-300 px-2 py-1 text-sm"
+                                        className="min-w-40 rounded-md border border-slate-300 px-2 py-1 text-sm"
                                         value={expires[item.id] || ''}
                                         onChange={(e) => setExp(item.id, e.target.value)}
                                     />
