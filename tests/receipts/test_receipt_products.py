@@ -75,6 +75,12 @@ async def test_vague_and_strict_names():
         "Tomato, puree, canned", "Tomatoes, crushed, canned"], 1)]}
     assert usda.parse_strict(tomatoes, "tomatoes").fdc_id == "2"
     assert usda.parse_strict(tomatoes, "canned tomatoes").fdc_id == "4"
+    spices = {"foods": [{**GENERIC_GARLIC, "fdcId": i, "description": d} for i, d in enumerate([
+        "Spices, cumin seed", "Spices, oregano, dried", "Spices, bay leaf",
+        "Spices, celery seed", "Mushrooms, shiitake, dried"], 1)]}
+    for name, fdc in (("cumin", "1"), ("oregano", "2"), ("bay leaves", "3")):
+        assert usda.parse_strict(spices, name).fdc_id == fdc, name
+    assert usda.parse_strict(spices, "shiitake mushrooms") is None      # 鲜的 ≠ 干的
     assert services._names({"en": "tomatoes", "zh": "西红柿罐头"})["en"] == "canned tomatoes"
 
 
@@ -175,3 +181,13 @@ async def test_search_products_falls_back(api_client, branded_api, monkeypatch):
     monkeypatch.setattr(ai_client, "generate_food_english_raw", broken)
     r = await client.get("/receipts/products", params={"q": "孜然"})
     assert r.status_code == 200 and r.json()["items"] == []
+
+
+async def test_ground_is_only_optional_for_spices(branded_api, monkeypatch):  # noqa: F811
+    async def search(query):
+        names = {"cumin": "Spices, cumin seed", "beef": "Beef, chuck, raw"}
+        found = [{**GENERIC_GARLIC, "description": names[query]}] if query in names else []
+        return {"foods": found}
+    monkeypatch.setattr(usda, "_search_strict", search)
+    assert (await services._generic_nutrition("ground cumin"))[0] == "cumin"
+    assert await services._generic_nutrition("ground beef") is None

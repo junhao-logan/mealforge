@@ -783,7 +783,10 @@ async def _generic_nutrition(*names: str) -> tuple[str, usda.UsdaMatch] | None:
     """依次按这些名字查通用库, 返回 (查到的那个名字, 记录)。"""
     for name in names:
         for query in dict.fromkeys((name, " ".join(_LOOSE_WORDS.sub(" ", name).split()))):
-            if query and (match := await usda.lookup_strict(query)):
+            match = await usda.lookup_strict(query) if query else None
+            # 「ground」只对香料可省: 牛肉末 ≠ 牛肉
+            loosened = query != name and re.search(r"\bground\b", name, re.IGNORECASE)
+            if match and (not loosened or match.description.startswith("Spices")):
                 return query, match
     return None
 

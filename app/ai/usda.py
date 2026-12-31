@@ -39,7 +39,7 @@ FOODS_BATCH = 20        # /v1/foods 一次最多 20 个 fdcIds
 DATA_TYPES = ["Foundation", "SR Legacy"]
 CACHE_TTL = 30 * 24 * 3600
 CACHE_PREFIX = "usda:search:v1:"
-STRICT_CACHE_PREFIX = "usda:strict:v6:"
+STRICT_CACHE_PREFIX = "usda:strict:v7:"
 PORTIONS_CACHE_PREFIX = "usda:portions:v1:"
 PRODUCTS_CACHE_PREFIX = "usda:products:v2:"
 BRANDED_CACHE_PREFIX = "usda:branded:v7:"   # 挑选规则一改就换版本(旧结果作废)
@@ -217,7 +217,8 @@ def _tokens(s: str) -> set[str]:
     """名字里的词(小写, 去掉复数 s), 比商品名用。「2%」整个算一个词: 牛奶靠它区分脂肪含量。"""
     words = re.findall(r"\d+(?:\.\d+)?%|[a-z0-9]+", (s or "").lower())
     singular = (_singular(w) for w in words if len(w) > 1)
-    same = {"sprouted": "sprout"}        # 豆芽: 小票 sprouts, USDA「Mung beans, …, sprouted, raw」
+    # 豆芽: 小票 sprouts, USDA「Mung beans, …, sprouted, raw」
+    same = {"sprouted": "sprout", "leave": "leaf"}
     return {"ramen" if w in _RAMEN_WORDS else same.get(w, w) for w in singular}
 
 
@@ -492,6 +493,11 @@ _PREPARED_WORDS = frozenset({
 _VARIETY_WORDS = frozenset({"grape", "cherry", "green", "orange", "yellow"})
 
 
+# 香料本来就是干的、磨碎的、种子或叶子(「Spices, cumin seed」「Spices, oregano, dried」),
+# 不算别的东西
+_SPICE_FORMS = frozenset({"dried", "ground", "seed", "leaf", "whole"})
+
+
 def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
     """在通用库(Foundation + SR Legacy)结果里挑一条: 名字的每个词都要在描述里, 描述开头得是
     这种食物, 不能是加工品; 然后优先没做熟的、写明 raw 的、最常见的白色款(「mushrooms」→
@@ -505,11 +511,14 @@ def parse_strict(payload: dict, name: str) -> UsdaMatch | None:
         words = _tokens(description)
         head, *rest = (_tokens(part) for part in description.split(","))
         extra = words - want
-        if not want <= words or extra & _DERIVED_WORDS:
+        forms = _SPICE_FORMS if head == {"spice"} else frozenset()
+        if not want <= words or (extra - forms) & _DERIVED_WORDS:
             continue
         if not head & want:
             # 开头是大类: 后面得有一段就是这种食物(「…, beer, …」可以, 「…, root beer」不行)
-            if not head & _CATEGORY_WORDS or not any(part and part <= want for part in rest):
+            if not head & _CATEGORY_WORDS or not any(
+                part & want and part <= want | forms for part in rest
+            ):
                 continue
         match = parse_first_food({"foods": [food]})
         if match is None:
@@ -544,7 +553,13 @@ async def lookup_strict(name: str | None) -> UsdaMatch | None:
     if cached is not None:
         return UsdaMatch(**cached) if cached else None
     try:
-        match = parse_strict(await _search_strict(query), query)
+        payload = await _search_strict(query)
+        match = parse_strict(payload, query)
+        if match and (_tokens(match.description) - _tokens(query)) & _VARIETY_WORDS:
+            # 只配到小番茄 / 青番茄: 普通款可能没排进前 50, 加上 raw 再搜一次
+            more = await _search_strict(f"{query} red raw")
+            foods = [*(payload.get("foods") or []), *(more.get("foods") or [])]
+            match = parse_strict({"foods": foods}, query)
     except (httpx.HTTPError, ValueError, TypeError, KeyError) as e:
         logger.warning("USDA strict lookup failed for %r: %s", query, e)
         return None
