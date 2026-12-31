@@ -15,6 +15,7 @@ from app.ingredients.access import ingredient_briefs
 from app.inventory import services
 from app.inventory.reservations import compute_reservations
 from app.inventory.schemas import (
+    InventoryBatchDelete,
     InventoryItemCreate,
     InventoryItemRead,
     InventoryItemUpdate,
@@ -77,6 +78,23 @@ async def list_reservations(
     读时模拟(手选优先, 其余 FEFO 且不用过期批次), 不落库。只读, 无副作用。
     """
     return await compute_reservations(db, user.id, today=today, with_units=True)
+
+
+@router.post("/batch-delete", status_code=204)
+async def batch_delete_inventory_items(
+    payload: InventoryBatchDelete,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> None:
+    """一次删多个批次(I31, 库存页「全部删除」)。不记流水。
+    有一个不存在或不是自己的就 404, 一批都不删。
+    """
+    missing = await services.delete_owned_items(db, user.id, payload.item_ids)
+    if missing is not None:
+        raise AppError(
+            404, "inventory.item_not_found", f"Inventory item {missing} not found", id=missing
+        )
+    await db.commit()
 
 
 @router.patch("/{item_id}", response_model=InventoryItemRead)

@@ -4,6 +4,7 @@
 // I30: 展开显示营养(每基准量的热量 / 蛋白 / 碳水 / 脂肪 + 来源)和现有总热量, 自己建的食材可以改。
 // I30 修订 1: 收起只留 名字 + 总量 / 热量 + 过期日; 预留、可用只在真有预留时出现。
 // I30 修订 2: 没有笔和垃圾桶, 点批次 / 营养整块弹出修改窗口(删除在批次弹窗里), 右侧小箭头表示可点。
+// I31: 展开后最下面「全部删除」, 只删这张卡片(这个储存区)里列出的批次。
 // E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 「≈ 规范单位量」在展开后的总热量旁。
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
@@ -16,7 +17,7 @@ import { mealTitle } from '@/lib/meals'
 
 export function IngredientGroupCard({
     group, name, fmt, shortfall, entriesById, expanded, onToggle,
-    freeFirst, onEdit, onOpenMeal, nutrition, unit, onEditNutrition,
+    freeFirst, onEdit, onOpenMeal, nutrition, unit, onEditNutrition, onDeleteAll, deleting,
 }) {
     const { t, i18n } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
@@ -85,6 +86,14 @@ export function IngredientGroupCard({
                             onEdit={onEdit} onOpenMeal={onOpenMeal}
                         />
                     ))}
+                    <button
+                        type="button"
+                        className="w-full rounded-lg py-2 text-xs font-medium text-red-600 hover:bg-white/70 disabled:opacity-50"
+                        onClick={onDeleteAll}
+                        disabled={deleting}
+                    >
+                        {t('inventory.deleteAll')}
+                    </button>
                 </div>
             )}
         </Card>

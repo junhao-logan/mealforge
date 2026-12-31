@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from decimal import Decimal
+from typing import Annotated
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -29,6 +30,14 @@ class InventoryItemUpdate(BaseModel):
     purchased_at: date | None = None
     expires_at: date | None = None
     location: str | None = Field(default=None, pattern="^(fridge|freezer|pantry)$")
+
+
+class InventoryBatchDelete(BaseModel):
+    """一次删除多个批次(I31)。列出具体 id 而不是「某食材全部」: 只删用户在界面上看到的那几批。"""
+    # 上限 = BIGINT: 超出的 id 在这里 422, 不会到数据库报 500
+    item_ids: list[Annotated[int, Field(ge=1, le=2**63 - 1)]] = Field(
+        min_length=1, max_length=500
+    )
 
 
 class InventoryItemRead(BaseModel):

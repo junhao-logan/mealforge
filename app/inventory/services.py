@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -320,6 +320,25 @@ async def get_owned_item(db: AsyncSession, user_id, item_id: int) -> InventoryIt
     if item is None or item.user_id != user_id:
         return None
     return item
+
+
+async def delete_owned_items(db: AsyncSession, user_id, item_ids: list[int]) -> int | None:
+    """一次删掉多个自己的批次(I31), 要么全删要么都不删。
+
+    有任何一个不存在或不是自己的 → 什么都不删, 返回第一个这样的 id(router 转 404); 全删了返回 None。
+    先按 id 顺序加锁再核对: 核对之后到删除之前, 别的请求改不了也删不掉这些行。
+    """
+    ids = sorted(set(item_ids))
+    owned = set((await db.scalars(
+        select(InventoryItem.id)
+        .where(InventoryItem.id.in_(ids), InventoryItem.user_id == user_id)
+        .order_by(InventoryItem.id)
+        .with_for_update()
+    )).all())
+    missing = next((i for i in ids if i not in owned), None)
+    if missing is None:
+        await db.execute(delete(InventoryItem).where(InventoryItem.id.in_(ids)))
+    return missing
 
 
 async def update_inventory_item(
