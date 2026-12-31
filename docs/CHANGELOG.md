@@ -1359,4 +1359,5 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - 后端：`STORE_BRANDS`、`usda.is_vague`、`usda.search_products`、`GET /receipts/products`；小票草稿行加 `brand`、`vague`
 - 前端：核对页「搜索」分「我的食材」和「商品」，选中商品带上营养和包装大小；只写大类的行提示去搜
 - 诊断脚本 `check_branded` 加店牌调料样例
-- 测试 480 → 486
+- 香料（孜然、牛至、香叶）能配到通用库的「Spices, …」
+- 测试 480 → 487

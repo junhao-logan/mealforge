@@ -3,7 +3,8 @@
 只搜下面固定的样例商品(公开的牌子名), 不读数据库、不读任何用户的小票记录 ——
 仓库是公开的, Actions 日志谁都能看, 这里只能打印公开信息。
 打印每次搜索里和商品名有词重合的前 8 条记录(描述、brandOwner、brandName、packageWeight)、
-parse_branded 选中了哪条、耗时。key 走请求头, 不会出现在日志里; 不写 Redis 缓存。
+parse_branded 选中了哪条、耗时。key 走请求头, 不会出现在日志里; 
+通用库部分和线上一样会写 Redis 缓存。
 
 由 .github/workflows/prod-readonly-check.yml 手动触发, 在 Fly 机器内运行。
 运行: python -m app.ops.check_branded
@@ -98,7 +99,7 @@ async def main() -> None:
     print("generic:")
     for name in GENERIC:
         try:
-            m = usda.parse_strict(await usda._search_strict(name), name)
+            m = await usda.lookup_strict(name)      # 和线上走同一条路(含缓存)
         except Exception as e:  # noqa: BLE001
             print(f"  {name} FAILED {type(e).__name__}")
             continue
