@@ -3,8 +3,9 @@
 // 每批拆成「未预留」+「被哪个计划的哪一餐预留多少」。点餐次行 → 打开餐次明细弹窗。
 // I30: 展开显示营养(每基准量的热量 / 蛋白 / 碳水 / 脂肪 + 来源)和现有总热量, 自己建的食材可以改。
 // I30 修订 1: 收起只留 名字 + 总量 / 热量 + 过期日; 预留、可用只在真有预留时出现。
+// I30 修订 2: 没有笔和垃圾桶, 点批次 / 营养整块弹出修改窗口(删除在批次弹窗里), 右侧小箭头表示可点。
 // E3(I22): 数量按「常用单位」显示(fmt = makeAmountFmt), 「≈ 规范单位量」在展开后的总热量旁。
-import { ChevronDown, ChevronRight, Pencil, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useTranslation } from 'react-i18next'
 
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
@@ -15,7 +16,7 @@ import { mealTitle } from '@/lib/meals'
 
 export function IngredientGroupCard({
     group, name, fmt, shortfall, entriesById, expanded, onToggle,
-    freeFirst, onEdit, onDelete, onOpenMeal, nutrition, unit, onEditNutrition,
+    freeFirst, onEdit, onOpenMeal, nutrition, unit, onEditNutrition,
 }) {
     const { t, i18n } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
@@ -81,7 +82,7 @@ export function IngredientGroupCard({
                         <BatchRow
                             key={b.id} batch={b} index={group.batches.length > 1 ? i : null} amt={amt}
                             entriesById={entriesById} freeFirst={freeFirst}
-                            onEdit={onEdit} onDelete={onDelete} onOpenMeal={onOpenMeal}
+                            onEdit={onEdit} onOpenMeal={onOpenMeal}
                         />
                     ))}
                 </div>
@@ -102,8 +103,16 @@ function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
         [t('units.field.carbs'), g(nutrition.carbs)],
         [t('units.field.fat'), g(nutrition.fat)],
     ]
+    // 自己的食材: 整块是按钮; 内置食材不能改, 只展示
+    const Box = nutrition.editable ? 'button' : 'div'
+    const boxProps = nutrition.editable
+        ? { type: 'button', onClick: onEdit, title: t('inventory.editNutrition') }
+        : {}
     return (
-        <div className="rounded-lg bg-white/70 p-3">
+        <Box
+            {...boxProps}
+            className={`block w-full rounded-lg bg-white/70 p-3 text-left ${nutrition.editable ? 'hover:bg-white' : ''}`}
+        >
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                 <span className="flex items-center gap-1.5">
                     {known
@@ -111,15 +120,7 @@ function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
                         : t('inventory.nutritionUnknown')}
                     <NutritionSourceBadge source={nutrition.source} />
                 </span>
-                {nutrition.editable && (
-                    <button
-                        type="button"
-                        className="-m-2 inline-flex shrink-0 items-center gap-1 p-2 font-medium text-slate-600 hover:text-slate-900"
-                        onClick={onEdit}
-                    >
-                        <Pencil className="h-3 w-3" /> {t('inventory.editNutrition')}
-                    </button>
-                )}
+                {nutrition.editable && <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />}
             </div>
             {known && (
                 <div className="mt-2 grid grid-cols-4 gap-1 text-center">
@@ -138,11 +139,11 @@ function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
                         : t('inventory.stockKcal', { kcal })}
                 </div>
             )}
-        </div>
+        </Box>
     )
 }
 
-function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete, onOpenMeal }) {
+function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onOpenMeal }) {
     const { t, i18n } = useTranslation()
     const bDays = daysUntil(batch.expires_at)
     const bLabel = expiryLabel(bDays)
@@ -163,8 +164,13 @@ function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete,
     const lines = freeFirst ? [freeLine, ...allocLines] : [...allocLines, freeLine]
 
     return (
-        <div className={`rounded-lg bg-white/70 px-3 py-2 ${batch.quantity <= 0 ? 'opacity-50' : ''}`}>
-            <div className="flex items-center justify-between gap-2">
+        <div className={`overflow-hidden rounded-lg bg-white/70 ${batch.quantity <= 0 ? 'opacity-50' : ''}`}>
+            <button
+                type="button"
+                className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left hover:bg-white"
+                onClick={() => onEdit(batch)}
+                title={t('inventory.edit')}
+            >
                 <div className="text-xs font-medium text-slate-800">
                     {index != null && (
                         <span className="mr-1.5 inline-flex h-4 w-4 items-center justify-center rounded-full bg-slate-800 text-[10px] text-white">
@@ -181,16 +187,9 @@ function BatchRow({ batch, index, amt, entriesById, freeFirst, onEdit, onDelete,
                         </span>
                     )}
                 </div>
-                <div className="flex items-center gap-3">
-                    <button className="text-slate-400 hover:text-slate-700" onClick={() => onEdit(batch)} title={t('inventory.edit')}>
-                        <Pencil className="h-3.5 w-3.5" />
-                    </button>
-                    <button className="text-slate-400 hover:text-red-500" onClick={() => onDelete(batch.id)} title={t('common.delete')}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                </div>
-            </div>
-            {lines.some(Boolean) && <div className="mt-1.5 space-y-1">{lines}</div>}
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+            {lines.some(Boolean) && <div className="space-y-1 px-3 pb-2">{lines}</div>}
         </div>
     )
 }

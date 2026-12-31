@@ -9,6 +9,7 @@ import {
 } from '@/components/ui/dialog'
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
+import { focusUnlessTouch } from '@/lib/dialogFocus'
 import { unitLabel } from '@/lib/units'
 
 const FIELDS = ['calories', 'protein', 'carbs', 'fat']
@@ -18,7 +19,7 @@ export function NutritionEditDialog({ ingredientId, name, info, onClose }) {
     const { t } = useTranslation()
     return (
         <Dialog open={ingredientId != null} onOpenChange={(o) => { if (!o) onClose?.() }}>
-            <DialogContent>
+            <DialogContent initialFocus={focusUnlessTouch}>
                 <DialogHeader>
                     <DialogTitle>{t('inventory.editNutritionTitle', { name })}</DialogTitle>
                 </DialogHeader>

@@ -12,9 +12,7 @@ import { IngredientGroupCard } from '@/components/inventory/IngredientGroupCard'
 import { MealReservationDialog } from '@/components/inventory/MealReservationDialog'
 import { NutritionEditDialog } from '@/components/inventory/NutritionEditDialog'
 import { ReceiptFilePicker } from '@/components/receipt/ReceiptFilePicker'
-import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
-import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { groupInventory, makeAmountFmt, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
@@ -43,7 +41,6 @@ const EMPTY = []
 
 export function InventoryPage() {
     const { t } = useTranslation()
-    const { call } = useApi()
     const [editItem, setEditItem] = useState(null)
     const [mealId, setMealId] = useState(null)
     const [nutritionId, setNutritionId] = useState(null)      // 正在改营养的食材(I30)
@@ -97,15 +94,6 @@ export function InventoryPage() {
             try { localStorage.setItem(SORT_KEY, v ? '0' : '1') } catch { /* 存不了就只在本次生效 */ }
             return !v
         })
-    }
-
-    async function handleDelete(id) {
-        if (!confirm(t('inventory.confirmDelete'))) return
-        try {
-            await call(api.del, `/inventory/${id}`)
-        } catch (e) {
-            alert(e.message || t('common.deleteFailed'))
-        }
     }
 
     if (error) return <PageState text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
@@ -186,7 +174,6 @@ export function InventoryPage() {
                                             onToggle={() => toggleExpand(g.key)}
                                             freeFirst={freeFirst}
                                             onEdit={setEditItem}
-                                            onDelete={handleDelete}
                                             onOpenMeal={setMealId}
                                             nutrition={ingInfo(g.ingredient_id).nutrition}
                                             unit={ingInfo(g.ingredient_id).unit}
