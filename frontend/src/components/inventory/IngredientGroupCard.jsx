@@ -12,21 +12,23 @@ import { useTranslation } from 'react-i18next'
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 import { Card } from '@/components/ui/card'
 import { daysUntil, expiryColor, expiryLabel, fmtExpiry } from '@/lib/expiry'
-import { fmtAmount, totalKcal } from '@/lib/inventoryView'
+import { fmtAmount, kcalText, nutritionPerUnit, totalKcal } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
+import { unitLabel } from '@/lib/units'
 
 export function IngredientGroupCard({
     group, name, fmt, shortfall, entriesById, expanded, onToggle,
-    freeFirst, onEdit, onOpenMeal, nutrition, unit, onEditNutrition, onDeleteAll, deleting,
+    freeFirst, onEdit, onOpenMeal, info, onEditNutrition, onDeleteAll, deleting,
 }) {
     const { t, i18n } = useTranslation()
     const days = daysUntil(group.earliestExpiry)
     const label = expiryLabel(days)
     const amt = fmt.amt
+    // 营养按这种食材的常用单位显示(I33)
+    const nutrition = info?.nutrition
+    const view = nutrition ? nutritionPerUnit(nutrition, info) : null
     const summary = [
-        nutrition?.calories != null && t('inventory.kcalPer', {
-            cal: Number(nutrition.calories), basis: fmtAmount(nutrition.basis_amount, unit),
-        }),
+        view && kcalText(view),
         group.earliestExpiry && t('inventory.expiresAt', { date: fmtExpiry(group.earliestExpiry, i18n.language) }),
     ].filter(Boolean).join(' · ')
 
@@ -74,7 +76,7 @@ export function IngredientGroupCard({
                 <div className="mt-3 space-y-2">
                     {nutrition && (
                         <NutritionRow
-                            nutrition={nutrition} unit={unit} total={group.total}
+                            nutrition={nutrition} view={view} total={group.total}
                             canonical={fmt.canonical(group.total)}
                             onEdit={onEditNutrition}
                         />
@@ -100,17 +102,24 @@ export function IngredientGroupCard({
     )
 }
 
+// 「每包（136.9 克）」; 食材本来就按个计时只写「每个」
+function basisLabel(view, t) {
+    if (!view.perUnit) return t('inventory.perBasis', { basis: fmtAmount(view.amount, view.unit) })
+    if (view.unit === view.canonical) return t('inventory.perUnit', { unit: unitLabel(view.unit) })
+    return t('inventory.perUnitSize', { unit: unitLabel(view.unit), amount: fmtAmount(view.amount, view.canonical) })
+}
+
 // 展开后的营养详情(I30)
-function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
+function NutritionRow({ nutrition, view, total, canonical, onEdit }) {
     const { t } = useTranslation()
     const known = nutrition.calories != null
     const g = (v) => (v != null ? `${Number(Number(v).toFixed(1))} g` : '—')
     const kcal = totalKcal(nutrition, total)
     const tiles = [
-        [t('inventory.kcalLabel'), known ? Math.round(Number(nutrition.calories)) : '—'],
-        [t('units.field.protein'), g(nutrition.protein)],
-        [t('units.field.carbs'), g(nutrition.carbs)],
-        [t('units.field.fat'), g(nutrition.fat)],
+        [t('inventory.kcalLabel'), known ? Math.round(view.calories) : '—'],
+        [t('units.field.protein'), g(view.protein)],
+        [t('units.field.carbs'), g(view.carbs)],
+        [t('units.field.fat'), g(view.fat)],
     ]
     // 自己的食材: 整块是按钮; 内置食材不能改, 只展示
     const Box = nutrition.editable ? 'button' : 'div'
@@ -125,7 +134,7 @@ function NutritionRow({ nutrition, unit, total, canonical, onEdit }) {
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                 <span className="flex items-center gap-1.5">
                     {known
-                        ? t('inventory.perBasis', { basis: fmtAmount(nutrition.basis_amount, unit) })
+                        ? basisLabel(view, t)
                         : t('inventory.nutritionUnknown')}
                     <NutritionSourceBadge source={nutrition.source} />
                 </span>

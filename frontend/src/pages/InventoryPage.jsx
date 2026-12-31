@@ -199,8 +199,7 @@ export function InventoryPage() {
                                             freeFirst={freeFirst}
                                             onEdit={setEditItem}
                                             onOpenMeal={setMealId}
-                                            nutrition={ingInfo(g.ingredient_id).nutrition}
-                                            unit={ingInfo(g.ingredient_id).unit}
+                                            info={ingInfo(g.ingredient_id)}
                                             onEditNutrition={() => setNutritionId(g.ingredient_id)}
                                             onDeleteAll={() => deleteAll(g)}
                                             deleting={deletingKey === g.key}
