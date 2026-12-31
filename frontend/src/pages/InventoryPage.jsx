@@ -12,7 +12,9 @@ import { IngredientGroupCard } from '@/components/inventory/IngredientGroupCard'
 import { MealReservationDialog } from '@/components/inventory/MealReservationDialog'
 import { NutritionEditDialog } from '@/components/inventory/NutritionEditDialog'
 import { ReceiptFilePicker } from '@/components/receipt/ReceiptFilePicker'
+import { useApi } from '@/hooks/useApi'
 import { useApiQuery } from '@/hooks/useApiQuery'
+import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { groupInventory, makeAmountFmt, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
@@ -41,11 +43,13 @@ const EMPTY = []
 
 export function InventoryPage() {
     const { t } = useTranslation()
+    const { call } = useApi()
     const [editItem, setEditItem] = useState(null)
     const [mealId, setMealId] = useState(null)
     const [nutritionId, setNutritionId] = useState(null)      // 正在改营养的食材(I30)
     const [expanded, setExpanded] = useState(() => new Set())
     const [freeFirst, setFreeFirst] = useState(readFreeFirst)
+    const [deletingKey, setDeletingKey] = useState(null)      // 正在「全部删除」的卡片(I31)
     const navigate = useNavigate()
     // 扫小票入库后回到这里: 提示入库了几项(I27)
     const receiptAdded = useLocation().state?.receiptAdded
@@ -94,6 +98,26 @@ export function InventoryPage() {
             try { localStorage.setItem(SORT_KEY, v ? '0' : '1') } catch { /* 存不了就只在本次生效 */ }
             return !v
         })
+    }
+
+    // 删掉一张卡片里的全部批次(I31): 传页面上看到的批次 id, 后端一次删完; 用完的隐藏批次不在里面, 会保留
+    async function deleteAll(group) {
+        const { amt } = fmtOf(group.ingredient_id)
+        const text = [
+            t('inventory.confirmDeleteAll', {
+                name: nameOf(group.ingredient_id), count: group.batches.length, amount: amt(group.total),
+            }),
+            group.reserved > 0 && t('inventory.confirmDeleteAllReserved', { amount: amt(group.reserved) }),
+        ].filter(Boolean).join('\n')
+        if (!confirm(text)) return
+        try {
+            setDeletingKey(group.key)
+            await call(api.post, '/inventory/batch-delete', { body: { item_ids: group.batches.map((b) => b.id) } })
+        } catch (e) {
+            alert(e.message || t('common.deleteFailed'))
+        } finally {
+            setDeletingKey(null)
+        }
     }
 
     if (error) return <PageState text={t('common.errorPrefix', { msg: error.message || t('common.loadFailed') })} />
@@ -178,6 +202,8 @@ export function InventoryPage() {
                                             nutrition={ingInfo(g.ingredient_id).nutrition}
                                             unit={ingInfo(g.ingredient_id).unit}
                                             onEditNutrition={() => setNutritionId(g.ingredient_id)}
+                                            onDeleteAll={() => deleteAll(g)}
+                                            deleting={deletingKey === g.key}
                                         />
                                     ))
                                 )}
