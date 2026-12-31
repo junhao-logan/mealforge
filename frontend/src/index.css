@@ -128,6 +128,26 @@
     @apply font-sans;
     }
 }
+/* iPhone / iPad 的日期框(D-F12): WebKit 把它当按钮排版, 强制 content-box 和最小宽度, w-full 会伸出弹窗
+   (WebKit bug 301648)。appearance: none 让它按普通输入框排版, 点开仍是系统的日期选择器。
+   放在 base 层, 单个日期框仍可用 min-w-* 等工具类覆盖。@supports 只命中 iOS。 */
+@supports (-webkit-touch-callout: none) {
+    @layer base {
+        input[type="date"] {
+            -webkit-appearance: none;
+            appearance: none;
+            box-sizing: border-box;
+            min-width: 0;
+            max-width: 100%;
+        }
+        /* 默认居中; 没填日期时没有内容, 要留出一行的高度 */
+        input[type="date"]::-webkit-date-and-time-value {
+            min-height: 1.4em;
+            min-height: 1lh;
+            text-align: left;
+        }
+    }
+}
 /* 触屏设备(D-F10): iOS Safari 聚焦字号 < 16px 的输入框会自动放大页面, 手机上很烦。
    只对触屏生效, 电脑上的 text-sm 不变。不加 @layer, 优先级高于 Tailwind 的 text-* 工具类。 */
 @media (hover: none) and (pointer: coarse) {
