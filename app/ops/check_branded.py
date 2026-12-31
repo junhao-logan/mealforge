@@ -10,10 +10,12 @@ parse_branded 选中了哪条、耗时。key 走请求头, 不会出现在日志
 运行: python -m app.ops.check_branded
 """
 import asyncio
+import logging
 import time
 
 from app.ai import usda
 from app.core.config import get_settings
+from app.core.redis import redis_client
 
 
 async def probe(brand: str, product: str | None) -> None:
@@ -94,7 +96,17 @@ GENERIC = [
 
 
 async def main() -> None:
+    # 缓存出错的日志带 Redis 主机名, 这里的输出是公开的: 只报连不连得上
+    logging.getLogger("app.core.cache").setLevel(logging.CRITICAL)
     s = get_settings()
+    for attempt in range(3):
+        try:
+            await redis_client.ping()
+            print("redis: ok")
+            break
+        except Exception as e:  # noqa: BLE001
+            print(f"redis: FAILED (try {attempt + 1}) {type(e).__name__}")
+            await asyncio.sleep(3)
     print("usda key set:", bool(s.usda_api_key), "timeout:", s.usda_timeout_seconds)
     print("generic:")
     for name in GENERIC:
