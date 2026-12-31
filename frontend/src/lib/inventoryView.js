@@ -102,7 +102,7 @@ export function draftKcalText(per100g, packageUnit, packageGrams, unit = package
     }))
 }
 
-// 手上这些一共多少千卡(I30); 热量未知 → null
+// 手上这些一共多少千卡(I30); 热量未知 → null。I33 修订 1 起页面不再显示, 留着以后用
 export function totalKcal(nutrition, total) {
     const basis = Number(nutrition?.basis_amount)
     if (nutrition?.calories == null || !(basis > 0)) return null

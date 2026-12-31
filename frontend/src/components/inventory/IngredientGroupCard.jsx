@@ -12,7 +12,7 @@ import { useTranslation } from 'react-i18next'
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 import { Card } from '@/components/ui/card'
 import { daysUntil, expiryColor, expiryLabel, fmtExpiry } from '@/lib/expiry'
-import { fmtAmount, kcalText, nutritionPerUnit, totalKcal } from '@/lib/inventoryView'
+import { fmtAmount, kcalText, nutritionPerUnit } from '@/lib/inventoryView'
 import { mealTitle } from '@/lib/meals'
 import { unitLabel } from '@/lib/units'
 
@@ -76,8 +76,7 @@ export function IngredientGroupCard({
                 <div className="mt-3 space-y-2">
                     {nutrition && (
                         <NutritionRow
-                            nutrition={nutrition} view={view} total={group.total}
-                            canonical={fmt.canonical(group.total)}
+                            nutrition={nutrition} view={view}
                             onEdit={onEditNutrition}
                         />
                     )}
@@ -110,11 +109,10 @@ function basisLabel(view, t) {
 }
 
 // 展开后的营养详情(I30)
-function NutritionRow({ nutrition, view, total, canonical, onEdit }) {
+function NutritionRow({ nutrition, view, onEdit }) {
     const { t } = useTranslation()
     const known = nutrition.calories != null
     const g = (v) => (v != null ? `${Number(Number(v).toFixed(1))} g` : '—')
-    const kcal = totalKcal(nutrition, total)
     const tiles = [
         [t('inventory.kcalLabel'), known ? Math.round(view.calories) : '—'],
         [t('units.field.protein'), g(view.protein)],
@@ -148,13 +146,6 @@ function NutritionRow({ nutrition, view, total, canonical, onEdit }) {
                             <div className="text-[11px] text-slate-500">{labelText}</div>
                         </div>
                     ))}
-                </div>
-            )}
-            {kcal != null && (
-                <div className="mt-2 border-t border-slate-900/5 pt-2 text-xs text-slate-500">
-                    {canonical
-                        ? t('inventory.stockKcalWith', { amount: canonical, kcal })
-                        : t('inventory.stockKcal', { kcal })}
                 </div>
             )}
         </Box>

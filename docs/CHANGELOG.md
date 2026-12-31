@@ -1372,3 +1372,4 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 
 - 前端：`nutritionPerUnit`、`kcalText`、`draftKcalText`（`lib/inventoryView.js`）；库存卡片、改营养弹窗、加库存列表、小票核对页按包 / 盒 / 瓶 / 个显示营养，按重量入库的仍是每 100 克
 - 后端没改，测试数不变（490）
+- 修订 1：删掉展开后的「现有多少克，约多少千卡」，和右上角的数量重复
