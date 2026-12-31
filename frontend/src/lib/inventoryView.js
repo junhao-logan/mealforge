@@ -1,5 +1,6 @@
 // src/lib/inventoryView.js
 // 库存页(A4)的纯函数: 数量格式化 / FEFO 排序 / 按「食材 + 储存区」合并。
+import i18n from '@/i18n'
 import { unitLabel } from '@/lib/units'
 
 export const ZONED_KEYS = ['pantry', 'fridge', 'freezer']
@@ -58,6 +59,47 @@ export function makeAmountFmt(brief) {
         },
         canonical: inCanonical,
     }
+}
+
+// ── I33: 营养按食品单位显示 ──
+// 按包 / 盒 / 瓶 / 个入库的显示每 1 个单位的营养; 按重量 / 容量入库的仍按基准量(多数是每 100 g)。
+const MEASURE_UNITS = new Set(['g', 'kg', 'mg', 'oz', 'lb', '斤', '两', 'ml', 'l', 'L', 'fl oz', 'pt', 'qt', 'gal'])
+
+// brief: { unit(规范), display_unit, unit_options }。amount = 这份营养对应多少规范单位;
+// perUnit = 正好 1 个食品单位(unit)
+export function nutritionPerUnit(nutrition, brief) {
+    const canonical = brief?.unit || 'g'
+    const shown = brief?.display_unit || canonical
+    const basis = Number(nutrition.basis_amount)
+    const opt = shown !== canonical && (brief?.unit_options || []).find((o) => o.unit === shown)
+    const size = shown === canonical ? 1 : Number(opt?.amount_in_canonical)
+    const perUnit = !MEASURE_UNITS.has(shown) && size > 0
+    const amount = perUnit ? size : basis
+    const scale = (v) => (v == null || !(basis > 0) ? null : Number(v) * amount / basis)
+    return {
+        perUnit, amount, canonical, unit: perUnit ? shown : canonical,
+        calories: scale(nutrition.calories), protein: scale(nutrition.protein),
+        carbs: scale(nutrition.carbs), fat: scale(nutrition.fat),
+    }
+}
+
+// 「589 千卡/包」「30 千卡/100 克」
+export function kcalText(view) {
+    if (view.calories == null) return null
+    return i18n.t('inventory.kcalPer', {
+        cal: Math.round(view.calories),
+        basis: view.perUnit ? unitLabel(view.unit) : fmtAmount(view.amount, view.unit),
+    })
+}
+
+// 小票里的新食物(每 100 g 营养 + 整包净重): 按包装单位算, unit 不是包装单位就按 100 g
+export function draftKcalText(per100g, packageUnit, packageGrams, unit = packageUnit) {
+    if (per100g?.calories == null) return null
+    const usePack = packageUnit && Number(packageGrams) > 0 && unit === packageUnit
+    return kcalText(nutritionPerUnit({ ...per100g, basis_amount: 100 }, {
+        unit: 'g', display_unit: usePack ? packageUnit : 'g',
+        unit_options: usePack ? [{ unit: packageUnit, amount_in_canonical: packageGrams }] : [],
+    }))
 }
 
 // 手上这些一共多少千卡(I30); 热量未知 → null

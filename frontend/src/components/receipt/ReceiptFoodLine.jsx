@@ -11,7 +11,7 @@ import { useTranslation } from 'react-i18next'
 import { UnitSelect } from '@/components/ingredients/UnitPicker'
 import { useIngredientSearch, useProductSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
-import { fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
+import { draftKcalText, fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
     chosenIngredient, fmtMoney, isConfident, localNameOf, NEW, packageUnitOf, per100From, skipLine, undoChoice,
@@ -55,7 +55,8 @@ export function ReceiptFoodLine({ line, onChange, currency, error }) {
     const ni = line.newIngredient
     let nutritionHint = null
     if (isOn(NEW) && !branded && ni && 'per100g' in ni) {
-        const kcal = ni.per100g?.calories != null ? Math.round(Number(ni.per100g.calories)) : null
+        // 按包 / 盒 / 瓶入库就显示每包的, 按重量就每 100 g(I33)
+        const kcal = draftKcalText(ni.per100g, packageUnitOf(line), ni.package_grams, line.unit)
         if (ni.manual_nutrition) nutritionHint = t('receipt.nutritionManual', { kcal })
         else if (ni.usda_description) nutritionHint = t('receipt.nutritionUsda', { name: ni.usda_description, kcal })
         else if (kcal != null) nutritionHint = t('receipt.nutritionAi', { kcal })
@@ -302,7 +303,7 @@ function FoodEditPanel({ line, onSave, onCancel }) {
                 {field('carbs', t('ingredient.carbs'))}
                 {field('fat', t('ingredient.fat'))}
             </div>
-            {per100g && <p className="text-xs text-slate-500">{t('receipt.per100Preview', { kcal: Math.round(per100g.calories) })}</p>}
+            {per100g && <p className="text-xs text-slate-500">{t('receipt.per100Preview', { kcal: draftKcalText(per100g, packageUnitOf(line), form.pack) })}</p>}
             {error && <p className="text-xs text-red-600">{t(error)}</p>}
             <div className="flex justify-end gap-2">
                 <button type="button" className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100" onClick={onCancel}>
@@ -367,9 +368,7 @@ function SearchPanel({ initial, english, brand, onPick, onPickProduct, onCreate 
                         {[
                             p.usda_description && t('receipt.genericFood'),
                             p.package_grams && fmtAmount(p.package_grams, 'g'),
-                            p.per100g?.calories != null
-                                ? t('receipt.kcal100', { kcal: Math.round(Number(p.per100g.calories)) })
-                                : t('receipt.nutritionNone'),
+                            draftKcalText(p.per100g, p.package_unit, p.package_grams) || t('receipt.nutritionNone'),
                         ].filter(Boolean).join(' · ')}
                     </span>
                 </button>

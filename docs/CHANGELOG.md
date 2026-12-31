@@ -1367,3 +1367,8 @@ Week 6 收尾（I6 / I11 / lint 清理）或直接进 Week 7（AI 菜谱生成�
 - `app/ops/redis_check.py`：检查 `REDIS_URL` 格式、域名和连接，只打印类别，不打印地址和密码
 - 起因：Upstash 免费库 14 天没人用被自动删除，缓存失效（应用自动退回查库）
 - 测试 487 → 490
+
+## 2026-12-31 — 营养按食品单位显示（I33）
+
+- 前端：`nutritionPerUnit`、`kcalText`、`draftKcalText`（`lib/inventoryView.js`）；库存卡片、改营养弹窗、加库存列表、小票核对页按包 / 盒 / 瓶 / 个显示营养，按重量入库的仍是每 100 克
+- 后端没改，测试数不变（490）

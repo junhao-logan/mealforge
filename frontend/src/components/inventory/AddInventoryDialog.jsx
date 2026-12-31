@@ -16,19 +16,13 @@ import { useApi } from '@/hooks/useApi'
 import { useIngredientSearch } from '@/hooks/useApiQuery'
 import { useDebounce } from '@/hooks/useDebounce'
 import { api } from '@/lib/api'
-import { ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
-import { unitLabel, unitsOf } from '@/lib/units'
+import { kcalText, nutritionPerUnit, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
+import { unitsOf } from '@/lib/units'
 import { localName } from '@/lib/localName'
 import { NutritionSourceBadge } from '@/components/common/NutritionSourceBadge'
 
 // 储存区: value 存后端, labelKey 显示(常温 / 冷藏 / 冷冻, 无「未指定」)
 const ZONES = zoneOptions(ZONED_KEYS)
-
-// 数字去掉多余小数(220.0 → 220, 1.00 → 1)
-function fmtNum(v) {
-    if (v === null || v === undefined) return ''
-    return String(Number(Number(v).toFixed(2)))   // 最多两位小数、去掉多余的 0(与 fmtAmount 一致)
-}
 
 export function AddInventoryDialog({ onAdded }) {
     const { t } = useTranslation()
@@ -155,13 +149,12 @@ function SelectIngredientView({ onPick, onCreateNew }) {
                                 )}
                                 <NutritionSourceBadge source={ing.nutrition_source} />
                             </div>
-                            {ing.per_100g_calories !== null && ing.per_100g_calories !== undefined && (
+                            {ing.per_100g_calories != null && (
                                 <div className="mt-0.5 text-xs text-slate-400">
-                                    {t('inventory.nutritionPreview', {
-                                        cal: fmtNum(ing.per_100g_calories),
-                                        basis: fmtNum(ing.nutrition_basis_amount),
-                                        unit: unitLabel(ing.nutrition_basis_unit),
-                                    })}
+                                    {kcalText(nutritionPerUnit(
+                                        { calories: ing.per_100g_calories, basis_amount: ing.nutrition_basis_amount ?? 100 },
+                                        { unit: ing.nutrition_basis_unit, display_unit: ing.default_unit, unit_options: ing.unit_options },
+                                    ))}
                                 </div>
                             )}
                         </div>
