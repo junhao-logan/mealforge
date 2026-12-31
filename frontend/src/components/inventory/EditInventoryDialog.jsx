@@ -1,5 +1,5 @@
 // src/components/inventory/EditInventoryDialog.jsx
-// 编辑库存批次: 改数量/过期日/储存区 → PATCH /inventory/{id}(盘点修正)
+// 编辑库存批次: 改数量/过期日/储存区 → PATCH /inventory/{id}(盘点修正); 底部可删除这批
 // E3(I22): 数量默认按常用单位填(与库存卡片一致), 可换单位; 保存时换成规范单位(后端不变)
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -10,6 +10,7 @@ import {
 import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import { UnitHint, UnitSelect } from '@/components/ingredients/UnitPicker'
+import { focusUnlessTouch } from '@/lib/dialogFocus'
 import { makeAmountFmt, PICKER_ZONE_KEYS, zoneOf, zoneOptions } from '@/lib/inventoryView'
 import { convertAmount, optionOf, unitSourceOf } from '@/lib/units'
 
@@ -20,7 +21,7 @@ export function EditInventoryDialog({ item, name, ingredient, onClose }) {
     const { t } = useTranslation()
     return (
         <Dialog open={item !== null} onOpenChange={(o) => { if (!o) onClose?.() }}>
-            <DialogContent>
+            <DialogContent initialFocus={focusUnlessTouch}>
                 <DialogHeader>
                     <DialogTitle>{t('inventory.editTitle', { name })}</DialogTitle>
                 </DialogHeader>
@@ -81,13 +82,27 @@ function EditInventoryForm({ item, ingredient, onClose }) {
         }
     }
 
+    async function remove() {
+        if (!confirm(t('inventory.confirmDelete'))) return
+        try {
+            setSubmitting(true)
+            setError(null)
+            await call(api.del, `/inventory/${item.id}`)
+            onClose?.()
+        } catch (e) {
+            setError(e.message || t('common.deleteFailed'))
+        } finally {
+            setSubmitting(false)
+        }
+    }
+
     return (
         <div className="space-y-4">
             <div>
                 <label className="mb-1 block text-sm font-medium text-slate-700">{t('inventory.quantity')}</label>
                 <div className="flex gap-2">
                     <input
-                        type="number" min="0" step="any" autoFocus
+                        type="number" min="0" step="any"
                         className="min-w-0 flex-1 rounded-md border border-slate-300 px-3 py-2 text-sm"
                         value={quantity}
                         onChange={(e) => { setQuantity(e.target.value); setTouched(true) }}
@@ -127,6 +142,14 @@ function EditInventoryForm({ item, ingredient, onClose }) {
                 disabled={submitting}
             >
                 {submitting ? t('common.saving') : t('common.save')}
+            </button>
+            <button
+                type="button"
+                className="w-full rounded-lg px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
+                onClick={remove}
+                disabled={submitting}
+            >
+                {t('common.delete')}
             </button>
         </div>
     )
