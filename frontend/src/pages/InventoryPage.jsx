@@ -116,7 +116,7 @@ export function InventoryPage() {
         } catch (e) {
             alert(e.message || t('common.deleteFailed'))
         } finally {
-            setDeletingKey(null)
+            setDeletingKey((k) => (k === group.key ? null : k))   // 期间又删了另一张时, 不动它的状态
         }
     }
 
