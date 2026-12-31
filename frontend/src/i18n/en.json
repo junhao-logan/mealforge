@@ -109,8 +109,6 @@
     "perBasis": "Per {{basis}}",
     "perUnit": "Per {{unit}}",
     "perUnitSize": "Per {{unit}} ({{amount}})",
-    "stockKcal": "About {{kcal}} kcal in stock",
-    "stockKcalWith": "{{amount}} in stock, about {{kcal}} kcal",
     "nutritionUnknown": "Nutrition unknown",
     "editNutrition": "Edit nutrition",
     "editNutritionTitle": "Edit nutrition: {{name}}",

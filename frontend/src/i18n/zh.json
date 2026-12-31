@@ -109,8 +109,6 @@
     "perBasis": "每 {{basis}}",
     "perUnit": "每{{unit}}",
     "perUnitSize": "每{{unit}}（{{amount}}）",
-    "stockKcal": "现有一共约 {{kcal}} 千卡",
-    "stockKcalWith": "现有 {{amount}}，约 {{kcal}} 千卡",
     "nutritionUnknown": "营养未知",
     "editNutrition": "改营养",
     "editNutritionTitle": "改营养：{{name}}",
