@@ -186,7 +186,6 @@
     "nutritionNone": "No nutrition data found",
     "nutritionManual": "Entered by you · {{kcal}}",
     "editFood": "Rename / nutrition",
-    "labelHint": "Copy from the label. Leave blank to keep as is.",
     "serving": "Serving size in grams (ml for drinks)",
     "per100Preview": "That is {{kcal}}",
     "errServing": "Enter the serving size in grams",

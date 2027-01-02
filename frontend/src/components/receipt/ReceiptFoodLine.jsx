@@ -14,7 +14,8 @@ import { useDebounce } from '@/hooks/useDebounce'
 import { draftKcalText, fmtAmount, ZONED_KEYS, zoneOptions } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
 import {
-    chosenIngredient, fmtMoney, isConfident, localNameOf, NEW, packageUnitOf, per100From, skipLine, undoChoice,
+    chosenIngredient, fmtMoney, isConfident, localNameOf, NEW, nutritionEdited, nutritionForm, packageUnitOf, per100From,
+    skipLine, undoChoice,
     unitsFor, unskipLine, withChoice, withFoodEdit, withNewFoodUnit, withProduct,
 } from '@/lib/receiptDraft'
 import { unitLabel } from '@/lib/units'
@@ -249,22 +250,25 @@ function EstTag() {
     return <span className="shrink-0 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] text-slate-500">{t('receipt.estimated')}</span>
 }
 
-// 行内编辑新食物(I29): 改名字 + 照包装填营养。按「每份」填, 下面实时显示换算成每 100 克是多少
+// 行内编辑新食物(I29): 改名字 + 营养。营养预先填好现在的, 改成包装上「每份」的也行,
+// 份量和显示用的不一样时, 下面实时显示换算结果
 function FoodEditPanel({ line, onSave, onCancel }) {
     const { t, i18n } = useTranslation()
     const lang = i18n.language?.split('-')[0] || 'en'
+    const [base] = useState(() => nutritionForm(line))
     const [form, setForm] = useState(() => ({
-        serving: '', calories: '', protein: '', carbs: '', fat: '',
-        ...line.foodForm,
+        ...(line.foodForm || base),
         name: localNameOf(line.newIngredient, lang),
         pack: line.newIngredient.package_grams ? String(Number(line.newIngredient.package_grams)) : '',
     }))
     const [error, setError] = useState(null)
     const put = (k) => (e) => { setForm({ ...form, [k]: e.target.value }); setError(null) }
     const { per100g } = per100From(form)
+    const shownGrams = Number(line.unit === packageUnitOf(line) ? form.pack : 100)
+    const converted = per100g && nutritionEdited(form, base) && Number(form.serving) !== shownGrams
 
     function save() {
-        const res = withFoodEdit(line, form, lang)
+        const res = withFoodEdit(line, form, lang, base)
         if (res.error) setError(res.error)
         else onSave(res.line)
     }
@@ -295,7 +299,6 @@ function FoodEditPanel({ line, onSave, onCancel }) {
                 packageUnitOf(line) === '瓶' ? 'receipt.packSizeMl' : 'receipt.packSizeG',
                 { unit: unitLabel(packageUnitOf(line)) },
             ))}
-            <p className="text-xs text-slate-500">{t('receipt.labelHint')}</p>
             {field('serving', t('receipt.serving'))}
             <div className="grid grid-cols-2 gap-2">
                 {field('calories', t('ingredient.calories'))}
@@ -303,7 +306,7 @@ function FoodEditPanel({ line, onSave, onCancel }) {
                 {field('carbs', t('ingredient.carbs'))}
                 {field('fat', t('ingredient.fat'))}
             </div>
-            {per100g && <p className="text-xs text-slate-500">{t('receipt.per100Preview', { kcal: draftKcalText(per100g, packageUnitOf(line), form.pack) })}</p>}
+            {converted && <p className="text-xs text-slate-500">{t('receipt.per100Preview', { kcal: draftKcalText(per100g, packageUnitOf(line), form.pack, line.unit) })}</p>}
             {error && <p className="text-xs text-red-600">{t(error)}</p>}
             <div className="flex justify-end gap-2">
                 <button type="button" className="rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100" onClick={onCancel}>

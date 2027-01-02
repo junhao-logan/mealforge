@@ -186,7 +186,6 @@
     "nutritionNone": "没有查到营养数据",
     "nutritionManual": "你填的 · {{kcal}}",
     "editFood": "改名 / 营养",
-    "labelHint": "照包装填，留空就不改。",
     "serving": "每份多少克（饮料填毫升）",
     "per100Preview": "换算后：{{kcal}}",
     "errServing": "请填每份多少克",
