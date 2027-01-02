@@ -89,9 +89,30 @@ export function withProduct(line, product) {
 // 用户用铅笔改新食物(I29)。form: { name, serving, calories, protein, carbs, fat } 都是输入框的字符串,
 // 营养按包装的「每份」填, 这里换算成每 100 g。返回 { line } 或 { error: i18n key }。
 //   · pack = 1 盒 / 瓶 / 包多少克(知道整包净重时才有)
-//   · 营养全空 = 不改营养(只改名字); 之前手填过又清空 = 退回原来查到的
+//   · 营养预先填好系统给的(nutritionForm); 没动过或清空 = 用系统给的, 来源不变
 //   · autoIngredient 记住系统给的那份, 反复改都从它出发
 const NUTRIENTS = ['calories', 'protein', 'carbs', 'fat']
+const NUTRITION_FIELDS = ['serving', ...NUTRIENTS]
+const str = (v) => (v == null ? '' : String(Number(Number(v).toFixed(2))))
+
+// 系统给的营养(USDA / AI)按一份填好: 按包 / 盒 / 瓶入库 = 一包, 按重量 = 100 g(同 I33)
+export function nutritionForm(line) {
+    const { per100g } = line.autoIngredient || line.newIngredient
+    const pack = line.newIngredient.package_grams // 用户改过包装大小就按改后的
+    if (per100g?.calories == null) return Object.fromEntries(NUTRITION_FIELDS.map((k) => [k, '']))
+    const serving = pack && line.unit === packageUnitOf(line) ? Number(pack) : 100
+    return {
+        serving: str(serving),
+        ...Object.fromEntries(NUTRIENTS.map((k) => [
+            k, per100g[k] == null ? '' : str(Number(per100g[k]) * serving / 100),
+        ])),
+    }
+}
+
+// 用户动过营养没有(base = 打开编辑框那一刻的 nutritionForm): 和系统给的一样 = 没动(换算过的数存回去会有误差, 来源也会变成「你填的」)
+export function nutritionEdited(form, base) {
+    return NUTRITION_FIELDS.some((k) => String(form[k] ?? '').trim() !== base[k])
+}
 
 export function per100From(form) {
     if (NUTRIENTS.every((k) => String(form[k] ?? '').trim() === '')) return { per100g: null }
@@ -110,10 +131,10 @@ export function per100From(form) {
     return { per100g }
 }
 
-export function withFoodEdit(line, form, lang) {
+export function withFoodEdit(line, form, lang, base = nutritionForm(line)) {
     const name = form.name.trim()
     if (!name) return { error: 'ingredient.errName' }
-    const { per100g, error } = per100From(form)
+    const { per100g, error } = nutritionEdited(form, base) ? per100From(form) : { per100g: null }
     if (error) return { error }
     const pack = Number(form.pack)
     if (line.newIngredient.package_grams && !(pack > 0 && pack < 100000)) return { error: 'receipt.errPack' }
