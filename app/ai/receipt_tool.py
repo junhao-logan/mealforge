@@ -71,6 +71,7 @@ RECEIPT_SYSTEM_PROMPT = (
     "严格约束:\n"
     "1. 逐行列出小票上的商品, 不要合并或省略, 金额是 0.00 的行也要列; "
     "raw_text 照抄商品名那一行的原文。"
+    "印了「数量: 2」「Qty 2」「2 @ 3.46」的, quantity 和 unit_price 照抄。"
     "部门 / 分类标题(如 GROCERY、Produce/Bulk/Floral、PATIO & OUTDOOR DECOR、Dairy/Deli/Cheese)"
     "不是商品, 不要列成行; 有的小票把价格印在商品名的上一行或同一行右侧, 按商品对齐价格。\n"
     "「Regular Price $x」「原价」这类是对上一个商品原价的说明, 不是单独的行, 也不是折扣"
@@ -90,6 +91,8 @@ RECEIPT_SYSTEM_PROMPT = (
     "Mung Bean Package 是鲜豆芽(mung bean sprouts / 豆芽), 不是干绿豆; 鲜货放冰箱, 保质期按鲜货估。"
     "zh 用中文超市里的常用叫法: heavy whipping cream → 淡奶油, tofu medium firm → 中硬豆腐, "
     "breaded shrimp → 裹粉虾, Budweiser Cans → beer / 啤酒(cans 是容器, 不进名字)。"
+    "中文小票 / 订单也一样, 名字里不带牌子、规格、冷冻这类字: 海天 金标生抽 500 毫升 → "
+    "brand 海天, en light soy sauce, zh 生抽; brand 照抄原文里的牌子, 不要换成别的牌子。"
     "zh 和 en 要说同一种东西: 罐头写 canned tomatoes / 西红柿罐头。"
     "小票只写了大类、看不出是哪一种的(GG SPICE), en 就写 spice, 不要猜具体品种。"
     "口味名没有通用中文就保留英文, 不要编(Shin Toomba → 辛拉面 Toomba味)。"
@@ -112,10 +115,12 @@ RECEIPT_SYSTEM_PROMPT = (
     "6. location: 买回来通常放哪(fridge / freezer / pantry); shelf_life_days: 按这个位置"
     "大概能放几天(整数, 每个食物行都估一个; 非食物写 0)。\n"
     "7. purchased_at: 两位数年份(12/24/26)按【今天】所在的年代理解(= 2026), "
-    "购买日期不会晚于今天; 小票上没印日期就不填, 不要用今天代替。"
+    "购买日期不会晚于今天; 小票上没印日期就不填, 不要用今天代替; "
+    "截图最上面状态栏(时间、电量那一行)的日期不是购买日期。"
     "小票上印了商品件数(如 Total # Items Sold 7)时写进 items_sold。\n"
     "store_name: 抬头的店名; 没有印字、只有标志时按标志认(红色靶心 = Target, "
-    "黄色火花 = Walmart), 认不出写空字符串 \"\"。\n"
+    "黄色火花 = Walmart), 图上看不到店名或标志(如只截了订单的商品部分)就写空字符串 \"\", "
+    "不要按商品或页面样式猜。\n"
     "8. 图片不是购物小票、或者完全看不清时, is_receipt 写 false, lines 给空数组。\n"
     "9. 必须调用 save_receipt 工具返回结果, 不要用自然语言回复。"
 )
@@ -129,9 +134,9 @@ RECEIPT_LINE_SCHEMA = {
         "kind": {"type": "string", "enum": ["food", "non_food", "discount", "fee"]},
         "quantity": {
             "type": "number",
-            "description": "小票上的件数(称重商品写重量数值); 看不出就不填",
+            "description": "小票上的件数(称重商品写重量数值); 看不出写 1",
         },
-        "unit_price": {"type": "number", "description": "单价; 没有就不填"},
+        "unit_price": {"type": "number", "description": "印出来的单价; 没印写 0"},
         "total_price": {"type": "number", "description": "这一行的金额(折扣为负)"},
         "names": {
             "type": "object",
@@ -178,7 +183,8 @@ RECEIPT_LINE_SCHEMA = {
         },
     },
     "required": [
-        "raw_text", "kind", "names", "brand", "package_size", "location", "shelf_life_days",
+        "raw_text", "kind", "quantity", "unit_price", "total_price", "names", "brand",
+        "package_size", "location", "shelf_life_days",
         "per100g",
     ],
 }
@@ -210,11 +216,19 @@ SAVE_RECEIPT_TOOL = {
 
 def build_receipt_message(
     palette_text: str, language: str | None = None, *, today: date | None = None,
+    images: int = 1,
 ) -> str:
     """小票识别的文字部分(图片另外附上)。palette_text = build_ingredient_palette 的输出。
     today: 用户的「今天」—— 两位数年份(12/24/26)靠它判断年代(I26: 实测曾读成 2024 / 2020)。"""
     abbreviations = "\n".join(f"- {k}: {v}" for k, v in RECEIPT_ABBREVIATIONS.items())
     parts = ["请识别附上的购物小票。"]
+    if images > 1:
+        # 长订单截屏时相邻两张会有重叠(I35)
+        parts.append(
+            f"一共 {images} 张图, 是同一张小票 / 订单的不同部分, 顺序可能是乱的。"
+            "相邻的图会重叠: 同一个商品在一张图的底部和另一张图的顶部都出现, 是买了一次, 只列一次; "
+            "在边缘被截断的商品, 按另一张图里完整的那个读。"
+        )
     if today is not None:
         parts.append(f"【今天】: {today.isoformat()}")
     parts += [

@@ -48,14 +48,14 @@ class AiError(Exception):
 
 async def _call_tool(
     system_prompt: str, user_message: str, tool_def: dict,
-    *, attachment: tuple[bytes, str] | None = None, max_tokens: int | None = None,
+    *, attachments: list[tuple[bytes, str]] | None = None, max_tokens: int | None = None,
     model: str | None = None,
 ) -> AiResult:
     """通用: 强制 Gemini 调用指定 function 并返回其入参 + token。
 
     recipe 生成、meal_plan 生成、小票识别共用此核 —— 供应商细节只此一处, 加新 AI 功能
     只需新增 tool schema + 一个瘦包装, 不重复调用逻辑。
-    attachment = (文件字节, MIME): 图片 / PDF 与文字一起发给模型(多模态, 小票识别 I25)。
+    attachments = [(文件字节, MIME), …]: 图片 / PDF 与文字一起发给模型(多模态, 小票识别 I25)。
     model: 不给 = 配置里的 GEMINI_MODEL; 小票识别的兜底重读会换更强的模型(I26)。
     """
     settings = get_settings()
@@ -77,9 +77,11 @@ async def _call_tool(
     )
 
     contents: str | list = user_message
-    if attachment is not None:
-        data, mime_type = attachment
-        contents = [types.Part.from_bytes(data=data, mime_type=mime_type), user_message]
+    if attachments:
+        contents = [
+            *(types.Part.from_bytes(data=data, mime_type=mime) for data, mime in attachments),
+            user_message,
+        ]
 
     try:
         resp = await client.aio.models.generate_content(
@@ -116,13 +118,14 @@ async def generate_meal_plan_raw(user_message: str) -> AiResult:
 
 
 async def generate_receipt_raw(
-    user_message: str, data: bytes, mime_type: str, *, model: str | None = None,
+    user_message: str, files: list[tuple[bytes, str]], *, model: str | None = None,
 ) -> AiResult:
-    """读一张小票(图片或 PDF)成结构化行(I25)。行多时输出长, 单独的 token 上限。
+    """读一张小票成结构化行(I25)。files = [(字节, MIME)], 可以是同一张小票的几张图(I35)。
+    行多时输出长, 单独的 token 上限。
     model 不给 = GEMINI_MODEL; 兜底重读时传 RECEIPT_FALLBACK_MODEL(I26)。"""
     return await _call_tool(
         RECEIPT_SYSTEM_PROMPT, user_message, SAVE_RECEIPT_TOOL,
-        attachment=(data, mime_type), max_tokens=get_settings().receipt_max_tokens,
+        attachments=files, max_tokens=get_settings().receipt_max_tokens,
         model=model,
     )
 

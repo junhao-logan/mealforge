@@ -15,9 +15,11 @@ import { useApi } from '@/hooks/useApi'
 import { api } from '@/lib/api'
 import {
     buildPayload, checkedCount, clearDraft, fmtMoney, initLines, lineError,
-    hasPendingFile, loadDraft, saveDraft, takePendingFile,
+    hasPendingFiles, loadDraft, saveDraft, takePendingFiles,
 } from '@/lib/receiptDraft'
 import { prepareReceiptFile } from '@/lib/receiptImage'
+
+const MAX_FILES = 6        // 与后端 receipt_max_files 一致
 
 const KIND_KEYS = { non_food: 'receipt.kindNonFood', discount: 'receipt.kindDiscount', fee: 'receipt.kindFee' }
 
@@ -35,9 +37,9 @@ export function ReceiptScanPage() {
     const navigate = useNavigate()
 
     // 进页面时: 库存页带来了文件 → 识别中; 否则恢复上次没提交的识别结果; 都没有 → 选文件
-    const [saved] = useState(() => (hasPendingFile() ? null : loadDraft()))
+    const [saved] = useState(() => (hasPendingFiles() ? null : loadDraft()))
     // phase: pick(选文件) | reading(识别中) | review(确认)
-    const [phase, setPhase] = useState(() => (hasPendingFile() ? 'reading' : saved?.draft ? 'review' : 'pick'))
+    const [phase, setPhase] = useState(() => (hasPendingFiles() ? 'reading' : saved?.draft ? 'review' : 'pick'))
     const [draft, setDraft] = useState(saved?.draft ?? null)
     const [source, setSource] = useState(saved?.source || 'photo')
     const [header, setHeader] = useState(() => (saved?.draft ? saved.header ?? headerOf(saved.draft) : null))
@@ -63,11 +65,14 @@ export function ReceiptScanPage() {
     }, [phase, draft, source, header, lines])
 
     // 上传 + 识别(调用前 phase 已是 reading)
-    async function parse(file) {
-        const src = file.type === 'application/pdf' ? 'file' : 'photo'
+    // 几个文件 = 同一张小票的几张图, 一次请求一起读, 只算 1 次(I35)
+    async function parse(files) {
+        const src = files.some((f) => f.type === 'application/pdf') ? 'file' : 'photo'
         try {
+            if (files.length > MAX_FILES) throw new Error(t('errors.receipt.too_many_files', { max: MAX_FILES }))
             const form = new FormData()
-            form.append('file', await prepareReceiptFile(file))
+            // 逐张压缩: 几张原图同时解码会占很多内存, 手机上可能卡住
+            for (const f of files) form.append('file', await prepareReceiptFile(f))
             const d = await call(api.post, '/receipts/parse', { form, params: { lang: i18n.language || 'en' } })
             saveDraft({ draft: d, source: src })
             startReview(d, src)
@@ -77,20 +82,20 @@ export function ReceiptScanPage() {
         }
     }
 
-    function read(file) {
+    function read(files) {
         setPhase('reading')
         setError(null)
-        parse(file)
+        parse(files)
     }
 
     // 库存页带来的文件: 进页面就识别(ref 防 StrictMode 开发模式下 effect 跑两次把文件识别两遍)
     useEffect(() => {
         if (started.current) return
         started.current = true
-        const file = takePendingFile()
+        const files = takePendingFiles()
         // 识别是对外部系统(后端)的请求, 结果回来才 setState; 规则把 catch 里的 setState 也算成同步
         // eslint-disable-next-line react-hooks/set-state-in-effect
-        if (file) parse(file)
+        if (files) parse(files)
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
@@ -128,7 +133,7 @@ export function ReceiptScanPage() {
             <div className="mx-auto max-w-xl">
                 <BackTitle onBack={() => navigate('/inventory')} title={t('receipt.title')} />
                 {error && <p className="mb-3 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
-                <ReceiptFilePicker onFile={read} />
+                <ReceiptFilePicker onFiles={read} />
             </div>
         )
     }

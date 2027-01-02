@@ -153,7 +153,7 @@
     "title": "扫小票",
     "reviewTitle": "确认小票",
     "scan": "扫小票",
-    "pick": "拍照或选择文件",
+    "pick": "拍照或选择文件，可多选",
     "reading": "正在识别小票…",
     "readFailed": "小票识别失败",
     "store": "店名",
@@ -501,6 +501,7 @@
       "not_found": "小票不存在（#{{id}}）。",
       "daily_limit": "每天最多识别 {{max}} 张小票，请明天再试。",
       "file_too_large": "文件太大（最大 {{max_mb}} MB）。",
+      "too_many_files": "一张小票最多选 {{max}} 张图。",
       "unsupported_file": "请上传照片（JPEG、PNG、WebP、HEIC）或 PDF。",
       "unreadable": "没能读出小票内容，换一张更清楚、更平整的照片试试。"
     },

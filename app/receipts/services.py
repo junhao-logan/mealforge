@@ -75,6 +75,7 @@ PRICE_KEEP = Decimal("0.25")               # 原来估的规格, 常识价格差
 PRICE_MAX_GAP = Decimal("0.5")             # 最接近的也差一半以上: 价格不可信, 不换
 RETRY_DELAY_SECONDS = 1.0
 MAX_CANDIDATES = 3
+MAX_DERIVED_COUNT = 24      # 从单价反推件数的上限(I35), 再大多半是读错了
 MAX_SHELF_LIFE_DAYS = 3650
 MAX_RECEIPT_AGE_DAYS = 366
 RECONCILE_TOLERANCE = Decimal("0.05")     # 各行加税与合计差几分钱(四舍五入)不算对不上
@@ -251,7 +252,13 @@ PACKAGE_UNITS = (PACKAGE_UNIT, LIQUID_PACKAGE_UNIT, INNER_PACK_UNIT)
 
 
 _PACKAGE_SIZE_RE = re.compile(
-    r"(\d+(?:\.\d+)?)\s*(fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b", re.IGNORECASE)
+    r"(\d+(?:\.\d+)?)\s*((?:fl\.?\s*oz|g|kg|oz|lbs?|ml|l|pt|qt|gal)\b"
+    r"|液[盎盘]司|[盎盘]司|磅|公斤|千克|克|毫升|升)", re.IGNORECASE)
+# 中文订单(Weee 等)上印的单位(I35)。「盎司」常被模型读成「盘司」(实测)
+_ZH_UNITS = {"液盎司": "fl oz", "液盘司": "fl oz", "盎司": "oz", "盘司": "oz",
+             "磅": "lb", "公斤": "kg", "千克": "kg",
+             "克": "g", "毫升": "ml", "升": "l"}
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]+")
 _PINT_ML = Decimal("473.176")
 _PACKAGED_RE = re.compile(r"\b(?:package|pkg)\b", re.IGNORECASE)
 # 连包 / 多瓶装:「4 x 4.83 oz」= 4 小包, 每包 4.83 oz
@@ -269,7 +276,7 @@ def _package_size(text: str | None) -> tuple[Decimal, str] | None:
     multi = _MULTI_RE.match((text or "")[:m.start()] + "0")
     n = Decimal(m.group(1)) * (int(multi.group(1)) if multi else 1)
     unit = re.sub(r"[.\s]+", " ", m.group(2).lower()).strip()
-    unit = {"fl oz": "fl oz", "lbs": "lb"}.get(unit, unit)
+    unit = {"lbs": "lb", **_ZH_UNITS}.get(unit, unit)
     if unit == "pt":
         return n * _PINT_ML, "ml"
     return (n, unit) if n > 0 else None
@@ -553,14 +560,15 @@ def _reconcile(lines: list[DraftLine], tax, total) -> tuple[Decimal | None, bool
 # ── 1. 识别 ──
 
 async def _read(
-    db: AsyncSession, user, prompt: str, data: bytes, mime_type: str,
+    db: AsyncSession, user, prompt: str, files: list[tuple[bytes, str]],
     *, model: str, kind: str,
 ) -> tuple[dict, AiGenerationLog]:
     """调一次模型读小票 + 记一条日志(成功失败都记)。供应商临时出错(503 等)稍等重试一次。"""
-    logged_prompt = f"{prompt}\n\n[attachment: {mime_type}, {len(data)} bytes, not stored]"
+    attached = "; ".join(f"{mime}, {len(data)} bytes" for data, mime in files)
+    logged_prompt = f"{prompt}\n\n[attachment: {attached}, not stored]"
     for attempt in range(2):
         try:
-            result = await ai_client.generate_receipt_raw(prompt, data, mime_type, model=model)
+            result = await ai_client.generate_receipt_raw(prompt, files, model=model)
             break
         except ai_client.AiError as e:
             if e.retryable and attempt == 0:
@@ -596,20 +604,23 @@ def _suspicious(draft: ReceiptDraft | None) -> bool:
 
 
 async def parse_receipt(
-    db: AsyncSession, user, data: bytes, mime_type: str,
+    db: AsyncSession, user, files: list[tuple[bytes, str]],
     *, language: str | None, today: date,
 ) -> ReceiptDraft:
-    """读小票 → 草稿。先用主模型(便宜、2-3 秒); 读出来对不上账或件数时,
+    """读小票 → 草稿。files = 同一张小票的一张或几张图(I35), 放在一次调用里读。
+    先用主模型(便宜、2-3 秒); 读出来对不上账或件数时,
     用 RECEIPT_FALLBACK_MODEL 再读一次(I26), 取更可信的那份。兜底调用记成
     kind=receipt_fallback, 不占用户每天的次数(是系统自己决定重读的)。"""
     await _check_daily_limit(db, user)
     palette = await _ingredient_palette(db, user.id, language=language, recent_first=True)
     palette_ids = {p["id"] for p in palette}
-    prompt = build_receipt_message(build_ingredient_palette(palette), language, today=today)
+    prompt = build_receipt_message(
+        build_ingredient_palette(palette), language, today=today, images=len(files),
+    )
     settings = get_settings()
 
     ti, log = await _read(
-        db, user, prompt, data, mime_type, model=settings.gemini_model, kind=AI_LOG_KIND,
+        db, user, prompt, files, model=settings.gemini_model, kind=AI_LOG_KIND,
     )
     draft = await _build_draft(db, user, ti, log, palette_ids, language, today)
 
@@ -617,7 +628,7 @@ async def parse_receipt(
     if fallback and fallback != settings.gemini_model and _suspicious(draft):
         try:
             ti2, log2 = await _read(
-                db, user, prompt, data, mime_type, model=fallback, kind=FALLBACK_LOG_KIND,
+                db, user, prompt, files, model=fallback, kind=FALLBACK_LOG_KIND,
             )
             draft2 = await _build_draft(db, user, ti2, log2, palette_ids, language, today)
         except ReceiptAiError:
@@ -627,6 +638,40 @@ async def parse_receipt(
     if draft is None:
         raise AppError(422, "receipt.unreadable", "No receipt lines could be read from the file")
     return draft
+
+
+def _fix_printed(raw: dict) -> None:
+    """模型写的和原文对不上时, 以小票原文为准(I35, 实测):
+      · 买 2 包 16 盎司, 规格写成「2 x 16 oz」、件数也是 2(重复算)→ 规格用原文印的一包
+      · 中文商品名换成了别的中文牌子(思念 → 湾仔码头)→ 不要这个牌子"""
+    text = _text(raw.get("raw_text"), 200) or ""
+    multi = _MULTI_RE.match(size := _text(raw.get("package_size"), 40) or "")
+    if (multi and _dec(raw.get("quantity")) == int(multi.group(1))
+            and not _MULTI_RE.search(text)
+            and (each := _package_size(size[multi.end():])) and each == _package_size(text)):
+        raw["package_size"] = size[multi.end():]
+    brand_zh = _CJK_RE.findall(_text(raw.get("brand"), 100) or "")
+    if brand_zh and _CJK_RE.search(text) and not any(b in text for b in brand_zh):
+        raw["brand"] = ""
+
+
+def _fix_quantity(raw: dict) -> None:
+    """件数读成 1, 但「单价 × n = 这一行的金额」→ 买了 n 件(I35, 实测订单截图常漏读「数量: 2」)。
+    只看包装商品: 散装的单价是每磅的; 连包的单价可能是每小瓶的, 除出来是包里的个数。"""
+    size = _text(raw.get("package_size"), 40)
+    if raw.get("kind") != "food" or not _package_size(size):
+        return
+    if _WEIGHED_RE.search(_text(raw.get("raw_text"), 200) or ""):
+        return
+    unit, total = _dec(raw.get("unit_price")), _dec(raw.get("total_price"))
+    if _dec(raw.get("quantity")) not in (None, 0, 1) or not unit or not total or unit <= 0:
+        return
+    n = (total / unit).quantize(Decimal(1), ROUND_HALF_UP)
+    if not 2 <= n <= MAX_DERIVED_COUNT or abs(unit * n - total) > Decimal("0.01"):
+        return
+    if (multi := _multi_pack(size)) and n == multi[0]:
+        return
+    raw["quantity"] = int(n)
 
 
 def _line_price(raw: dict) -> tuple[Decimal | None, bool]:
@@ -883,6 +928,8 @@ async def _build_draft(
         store_brand = _store_brand(store, text)
         if raw.get("kind") == "food" and store_brand:
             raw["brand"] = store_brand
+        _fix_printed(raw)
+        _fix_quantity(raw)
     purchased_at = _date(ti.get("purchased_at"), today)
     expiry_base = purchased_at or today
     branded, _ = await asyncio.gather(
@@ -899,7 +946,7 @@ async def _build_draft(
         line = {
             "raw_text": raw_text, "kind": kind,
             "quantity": _dec(raw.get("quantity"), lo=Decimal(0), hi=Decimal(99999)),
-            "unit_price": _money(raw.get("unit_price")),
+            "unit_price": _money(raw.get("unit_price")) or None,     # 0 = 没印单价
             "total_price": _money(raw.get("total_price")),
         }
         if kind == "food":
