@@ -75,6 +75,7 @@ ERROR_CODES: dict[str, str] = {
     "receipt.not_found": "小票不存在或不是自己的; params: id",
     "receipt.daily_limit": "24 小时内识别小票次数已达上限(429); params: max",
     "receipt.file_too_large": "小票文件太大(413); params: max_mb",
+    "receipt.too_many_files": "一张小票最多传几张图(422); params: max",
     "receipt.unsupported_file": "不是 JPEG / PNG / WebP / HEIC 图片或 PDF(415)",
     "receipt.unreadable": "图片不是小票或看不清, 一行都没读出来(422)",
     # ---- 营养 ----

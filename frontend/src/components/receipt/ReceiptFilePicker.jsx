@@ -5,18 +5,19 @@ import { useTranslation } from 'react-i18next'
 
 const ACCEPT = 'image/*,application/pdf'
 
-// 选照片 / PDF。iPhone 上点了会让用户选「拍照 / 照片图库 / 文件」
-export function ReceiptFilePicker({ onFile, compact = false }) {
+// 选照片 / PDF, 可以多选: 长订单截了几张图就一起选(I35)。onFiles 收到数组。iPhone 上点了会让用户选「拍照 / 照片图库 / 文件」
+export function ReceiptFilePicker({ onFiles, compact = false }) {
     const { t } = useTranslation()
     const input = (
         <input
             type="file"
             accept={ACCEPT}
+            multiple
             className="hidden"
             onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''           // 同一个文件再选一次也能触发
-                if (f) onFile(f)
+                const files = [...(e.target.files || [])]     // 先拷出来: 下一行会清空它
+                e.target.value = ''           // 同一批文件再选一次也能触发
+                if (files.length) onFiles(files)
             }}
         />
     )

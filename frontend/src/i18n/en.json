@@ -153,7 +153,7 @@
     "title": "Scan a receipt",
     "reviewTitle": "Check your receipt",
     "scan": "Scan receipt",
-    "pick": "Take a photo or choose a file",
+    "pick": "Take a photo or choose one or more files",
     "reading": "Reading your receipt…",
     "readFailed": "Couldn't read the receipt",
     "store": "Store",
@@ -501,6 +501,7 @@
       "not_found": "Receipt not found (#{{id}}).",
       "daily_limit": "You can scan up to {{max}} receipts per day. Please try again tomorrow.",
       "file_too_large": "The file is too large (max {{max_mb}} MB).",
+      "too_many_files": "You can pick up to {{max}} images per receipt.",
       "unsupported_file": "Please upload a photo (JPEG, PNG, WebP, HEIC) or a PDF.",
       "unreadable": "No receipt items could be read. Try a clearer, flatter photo."
     },

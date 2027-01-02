@@ -57,6 +57,9 @@ class Settings(BaseSettings):
     # --- 小票导入(I25) ---
     receipt_max_tokens: int = 8192        # 一张长小票 40+ 行, 结构化输出比菜谱长
     receipt_max_upload_bytes: int = 8 * 1024 * 1024   # 前端会先压到 ~1600px, 8 MB 很宽裕
+    # 长小票 / 订单截屏分几张图一起传(I35); 总大小留在 Gemini 单次请求 20 MB 以内(base64 会变大 1/3)
+    receipt_max_files: int = 6
+    receipt_max_total_bytes: int = 14 * 1024 * 1024
     # 每人 24 小时内最多识别几张(看图比文字贵; 目前 AI 接口没有别的限流)
     receipt_daily_limit: int = 20
     # 主模型读出来对不上账(各行 + 税 ≠ 合计)或件数对不上时, 用更强的模型再读一次(I26)。

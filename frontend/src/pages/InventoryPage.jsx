@@ -18,7 +18,7 @@ import { api } from '@/lib/api'
 import { daysUntil, sortKey } from '@/lib/expiry'
 import { groupInventory, makeAmountFmt, ZONE_LABEL_KEYS, ZONED_KEYS } from '@/lib/inventoryView'
 import { localName } from '@/lib/localName'
-import { setPendingFile } from '@/lib/receiptDraft'
+import { setPendingFiles } from '@/lib/receiptDraft'
 
 // 区域: key 用于过滤, labelKey 用于 i18n 显示(键和文案来自 inventoryView, F6); 顶边颜色只属于本页
 const ZONE_ACCENTS = {
@@ -54,8 +54,8 @@ export function InventoryPage() {
     // 扫小票入库后回到这里: 提示入库了几项(I27)
     const receiptAdded = useLocation().state?.receiptAdded
 
-    function scanReceipt(file) {
-        setPendingFile(file)
+    function scanReceipt(files) {
+        setPendingFiles(files)
         navigate('/inventory/receipt')
     }
 
@@ -142,7 +142,7 @@ export function InventoryPage() {
                             {freeFirst ? t('inventory.sortFreeFirst') : t('inventory.sortFreeLast')}
                         </span>
                     </button>
-                    <ReceiptFilePicker compact onFile={scanReceipt} />
+                    <ReceiptFilePicker compact onFiles={scanReceipt} />
                     <AddInventoryDialog />
                 </div>
             </div>

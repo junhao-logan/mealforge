@@ -23,9 +23,9 @@ PDF = b"%PDF-1.7\n" + b"\x00" * 64
 
 
 def _fake(tool_input, calls=None):
-    async def fake(prompt, data, mime_type, model=None):
+    async def fake(prompt, files, model=None):
         if calls is not None:
-            calls.append((prompt, data, mime_type, model))
+            calls.append((prompt, files, model))
         return AiResult(tool_input=tool_input, input_tokens=1500, output_tokens=700)
     return fake
 
@@ -117,7 +117,7 @@ async def test_parse_matches_lines_and_fills_draft(api_client, monkeypatch):
     assert Decimal(d["lines_total"]) == Decimal("13.47") and d["reconciled"] is True
 
     # 原图发给了模型, prompt 里有清单(带 id)和缩写词典; 日志只记文字
-    prompt, data, mime, model = calls[0]
+    prompt, [(data, mime)], model = calls[0]
     assert len(calls) == 1 and model == get_settings().gemini_model   # 对得上账, 不兜底
     assert f"【今天】: {today}" in prompt
     assert data == JPEG and mime == "image/jpeg"
@@ -173,7 +173,7 @@ async def test_parse_not_a_receipt_422_and_logged(api_client, monkeypatch):
 async def test_parse_ai_failure_502(api_client, monkeypatch):
     client, db, user = api_client
 
-    async def boom(prompt, data, mime_type, model=None):
+    async def boom(prompt, files, model=None):
         raise AiError("bad key")                 # 不可重试的错误: 只调一次
     monkeypatch.setattr(ai_client, "generate_receipt_raw", boom)
     resp = await _upload(client, data=PDF, name="r.pdf", ctype="application/pdf")
@@ -373,7 +373,7 @@ async def test_parse_falls_back_when_numbers_dont_add_up(api_client, monkeypatch
              {"raw_text": "FRSHFLRL GLG", "kind": "non_food", "total_price": 5},
              {"raw_text": "GLG Stock", "kind": "non_food", "total_price": 5}]}
 
-    async def fake(prompt, data, mime_type, model=None):
+    async def fake(prompt, files, model=None):
         calls.append(model)
         ti = right if model == "fallback-model" else shifted
         return AiResult(tool_input=ti, input_tokens=10, output_tokens=10)
@@ -396,7 +396,7 @@ async def test_parse_keeps_primary_when_fallback_fails(api_client, monkeypatch):
     bad = {"is_receipt": True, "total": 99, "lines": [
         {"raw_text": "X", "kind": "non_food", "total_price": 1}]}
 
-    async def fake(prompt, data, mime_type, model=None):
+    async def fake(prompt, files, model=None):
         if model == "fallback-model":
             raise AiError("bad request")
         return AiResult(tool_input=bad, input_tokens=1, output_tokens=1)
@@ -415,7 +415,7 @@ async def test_parse_retries_once_on_provider_overload(api_client, monkeypatch):
     monkeypatch.setattr(svc, "RETRY_DELAY_SECONDS", 0)
     attempts = []
 
-    async def flaky(prompt, data, mime_type, model=None):
+    async def flaky(prompt, files, model=None):
         attempts.append(model)
         if len(attempts) == 1:
             raise AiError("503 UNAVAILABLE", retryable=True)

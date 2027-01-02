@@ -72,7 +72,7 @@ def branded_api(monkeypatch):
 
 
 def _receipt(*lines):
-    async def fake(prompt, data, mime_type, model=None):
+    async def fake(prompt, files, model=None):
         return AiResult(tool_input={"is_receipt": True, "lines": copy.deepcopy(list(lines))},
                         input_tokens=1500, output_tokens=700)
     return fake

@@ -239,12 +239,12 @@ export function fmtMoney(v, currency, lng) {
 }
 
 // 从库存页选好的文件交给确认页: 放模块变量里(File 不适合放进路由 state / sessionStorage)
-let pendingFile = null
-export function setPendingFile(file) { pendingFile = file }
-export function hasPendingFile() { return pendingFile != null }
-export function takePendingFile() {
-    const f = pendingFile
-    pendingFile = null
+let pendingFiles = null
+export function setPendingFiles(files) { pendingFiles = files }
+export function hasPendingFiles() { return pendingFiles != null }
+export function takePendingFiles() {
+    const f = pendingFiles
+    pendingFiles = null
     return f
 }
 

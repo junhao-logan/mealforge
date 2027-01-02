@@ -40,15 +40,18 @@ def sniff_mime(head: bytes) -> str | None:
     return None
 
 
+def _too_large(limit: int) -> AppError:
+    mb = limit // (1024 * 1024)
+    return AppError(
+        413, "receipt.file_too_large", f"Receipt upload is larger than {mb} MB", max_mb=mb,
+    )
+
+
 async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
     limit = get_settings().receipt_max_upload_bytes
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise AppError(
-            413, "receipt.file_too_large",
-            f"Receipt file is larger than {limit // (1024 * 1024)} MB",
-            max_mb=limit // (1024 * 1024),
-        )
+        raise _too_large(limit)
     mime = sniff_mime(data[:16])
     if mime is None:
         raise AppError(
@@ -57,18 +60,36 @@ async def _read_upload(file: UploadFile) -> tuple[bytes, str]:
     return data, mime
 
 
+async def _read_uploads(files: list[UploadFile]) -> list[tuple[bytes, str]]:
+    """同一张小票的几张图(I35)。先看张数和总大小, 再逐张判断类型。"""
+    settings = get_settings()
+    if len(files) > settings.receipt_max_files:
+        raise AppError(
+            422, "receipt.too_many_files",
+            f"At most {settings.receipt_max_files} files per receipt",
+            max=settings.receipt_max_files,
+        )
+    read: list[tuple[bytes, str]] = []
+    for f in files:
+        read.append(await _read_upload(f))
+        if sum(len(data) for data, _ in read) > settings.receipt_max_total_bytes:
+            raise _too_large(settings.receipt_max_total_bytes)
+    return read
+
+
 @router.post("/parse", response_model=ReceiptDraft)
 async def parse_receipt(
-    file: UploadFile = File(...),
+    file: list[UploadFile] = File(...),
     lang: str | None = Query(None, max_length=10, pattern=r"^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?$"),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
     today: date = Depends(get_today),
 ) -> ReceiptDraft:
-    """上传小票照片 / PDF → 草稿(不落库)。原图只在内存里, 识别完即丢。"""
-    data, mime = await _read_upload(file)
+    """上传小票照片 / PDF → 草稿(不落库)。原图只在内存里, 识别完即丢。
+    同一张小票可以分几张图传(file 字段重复, I35), 只算 1 次。"""
+    files = await _read_uploads(file)
     try:
-        return await services.parse_receipt(db, user, data, mime, language=lang, today=today)
+        return await services.parse_receipt(db, user, files, language=lang, today=today)
     except services.ReceiptAiError as e:
         raise AppError(
             502, "ai.unavailable", "AI generation is temporarily unavailable"
